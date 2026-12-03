@@ -319,6 +319,26 @@ impl CompositorManager {
             .and_then(|backend| backend.get_focused_output())
     }
 
+    /// Best-effort connector name of the output the user is working on.
+    ///
+    /// Tries the backend's focused output, then the focused window's output,
+    /// then the active workspace's output (covers empty workspaces with no
+    /// focused window). Returns `None` if none of these are known.
+    pub fn focused_output_name(&self) -> Option<String> {
+        self.get_focused_output()
+            .or_else(|| self.get_focused_window().and_then(|w| w.output))
+            .or_else(|| {
+                let snapshot = self.get_workspace_snapshot();
+                self.list_workspaces().into_iter().find_map(|ws| {
+                    if snapshot.active_workspace.contains(&ws.id) {
+                        ws.output
+                    } else {
+                        None
+                    }
+                })
+            })
+    }
+
     /// Switch to a workspace.
     pub fn switch_workspace(&self, workspace_id: i32) {
         if let Some(ref backend) = *self.backend.borrow() {
