@@ -774,7 +774,8 @@ pub fn create_qs_list_box() -> ListBox {
     list_box.connect_move_cursor(move_focus_between_rows);
     list_box.connect_keynav_failed(|list_box, _| {
         // Default is an error bell plus claiming the key; let it pass so
-        // focus can leave the list instead.
+        // focus can leave the list instead. Popover keyboard navigation
+        // (`move_focus_for_arrow`) relies on this to detect a list's ends.
         if focused_row_of(list_box).is_some() {
             list_box.stop_signal_emission_by_name("keynav-failed");
         }
@@ -792,10 +793,12 @@ fn focused_row_of(list_box: &ListBox) -> Option<ListBoxRow> {
         .and_downcast()
 }
 
-/// Up/Down focus the next row, which silently fails for rows that delegate
-/// focus to a trailing button. Move into the adjacent row instead, and past
-/// the ends to the surrounding widgets. Relies on the `keynav-failed`
-/// override, without which `child_focus` claims success at the ends.
+/// GTK's Shift/Ctrl+Up/Down focus the next row, which silently fails for rows
+/// that delegate focus to a trailing button. Move into the adjacent row
+/// instead, and past the ends to the surrounding widgets. Plain arrows and
+/// j/k don't come here: the popover navigation handles them. Relies on the
+/// `keynav-failed` override, without which `child_focus` claims success at
+/// the ends.
 fn move_focus_between_rows(
     list_box: &ListBox,
     step: gtk4::MovementStep,
