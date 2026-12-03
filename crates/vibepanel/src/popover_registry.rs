@@ -124,33 +124,18 @@ pub fn test_layer_shell_window(name: &str) -> Option<gtk4::ApplicationWindow> {
 
 /// Resolve which handle to dispatch to based on the focused monitor.
 ///
-/// Tries the backend's focused output, then the focused window's output.
-/// Falls back to the active workspace's output, where the backend reports
-/// workspace outputs (covers empty workspaces with no focused window).
+/// See [`CompositorManager::focused_output_name`] for how the output is found.
 /// Last resort: first registered handle.
+///
+/// [`CompositorManager::focused_output_name`]: crate::services::compositor::CompositorManager::focused_output_name
 fn resolve_focused_handle(
     handles: &[Rc<dyn PopoverToggleable>],
 ) -> Option<Rc<dyn PopoverToggleable>> {
     if handles.is_empty() {
         return None;
     }
-    let manager = crate::services::compositor::CompositorManager::global();
-
-    let focused_output = manager
-        .get_focused_output()
-        .or_else(|| manager.get_focused_window().and_then(|w| w.output))
-        .or_else(|| {
-            // No focused window (e.g. empty workspace).
-            // Derive from the globally-active workspace's output instead.
-            let snapshot = manager.get_workspace_snapshot();
-            manager.list_workspaces().into_iter().find_map(|ws| {
-                if snapshot.active_workspace.contains(&ws.id) {
-                    ws.output
-                } else {
-                    None
-                }
-            })
-        });
+    let focused_output =
+        crate::services::compositor::CompositorManager::global().focused_output_name();
 
     if let Some(ref output) = focused_output {
         for handle in handles {

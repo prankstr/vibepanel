@@ -671,216 +671,11 @@ fn run_gtk_app(config: Config, config_source: Option<PathBuf>) -> ExitCode {
     app.connect_activate(move |app| {
         info!("GTK application activated");
 
-        ConfigManager::global().apply_weather_config();
-
-        // Load CSS styling
-        bar::load_css(&config_for_activate);
-
-        // Initialize theming services with config values
-        // IconsService must be initialized before widgets are created
-        services::icons::IconsService::init_global(
-            &config_for_activate.theme.icons.theme,
-            config_for_activate.theme.icons.weight,
-        );
-        debug!(
-            "Icons service initialized with theme: {}, weight: {}",
-            config_for_activate.theme.icons.theme, config_for_activate.theme.icons.weight
-        );
-
-        // Initialize theming-related services with theme-derived styles
-        let palette = ConfigManager::global().palette();
-        let surface_styles = palette.surface_styles();
-        services::surfaces::SurfaceStyleManager::init_global_with_config(
-            surface_styles.clone(),
-            config_for_activate.advanced.pango_font_rendering,
-        );
-        debug!(
-            "Surface style manager initialized with theme styles (pango_font_rendering={})",
-            config_for_activate.advanced.pango_font_rendering
-        );
-        // Initialize idle inhibitor service (Wayland idle-inhibit + logind)
-        let _ = services::idle_inhibitor::IdleInhibitorService::global();
-        debug!("Idle inhibitor service initialized");
-
-        // Get the display for monitor enumeration
-        let display = match gtk4::gdk::Display::default() {
-            Some(d) => d,
-            None => {
-                error!("Could not get default display - is a display server running?");
-                return;
-            }
+        let Some(display) = init_core(&config_for_activate) else {
+            return;
         };
-
-        // Initialize background effect (blur) service unconditionally so that
-        // hot-reloading `theme.blur = true` at runtime works.  The service is
-        // cheap when the compositor lacks ext-background-effect support, and
-        // call-sites already gate on `blur_enabled()`.
-        services::background_effect::BackgroundEffectManager::init_global();
-        debug!("Background effect (blur) service initialized");
-
-        // Initialize bar manager and sync bars to current monitors
-        let bar_manager = BarManager::global();
-        bar_manager.init(app);
-        bar_manager.sync_monitors(&display, &config_for_activate);
-
-        info!(
-            "Bar(s) created: {} bar(s) with {} widget handle(s)",
-            bar_manager.bar_count(),
-            bar_manager.handle_count()
-        );
-
-        // Connect monitor change signals for hot-plug support.
-        // We capture the display directly so sync_monitors is called unconditionally,
-        // even when monitors.n_items() == 0 (all monitors disconnected). This ensures
-        // bars for removed monitors are properly cleaned up.
-        //
-        // We connect to both `items_changed` and `notify::n-items` because some
-        // Wayland compositors/GTK4 versions don't reliably emit `items_changed`.
-        //
-        // Both handlers share a debounce timer: on each signal we hide bars
-        // immediately (to avoid wrong-monitor rendering) and schedule
-        // reconfiguration after 300ms. This gives the compositor time to fully
-        // register new outputs in its IPC before show_if commands query it.
-        let debounce_source: std::rc::Rc<std::cell::Cell<Option<gtk4::glib::SourceId>>> =
-            std::rc::Rc::new(std::cell::Cell::new(None));
-        {
-            let display_for_hotplug = display.clone();
-            let debounce = debounce_source.clone();
-            display
-                .monitors()
-                .connect_items_changed(move |_monitors, _pos, _removed, _added| {
-                    info!("Monitor configuration changed (items_changed), syncing...");
-                    BarManager::global().hide_all();
-                    // Cancel any pending debounce from a previous signal
-                    if let Some(source) = debounce.take() {
-                        source.remove();
-                    }
-                    let display = display_for_hotplug.clone();
-                    let debounce_clear = debounce.clone();
-                    debounce.set(Some(gtk4::glib::timeout_add_local_once(
-                        std::time::Duration::from_millis(300),
-                        move || {
-                            // Clear stale SourceId — one-shot timers auto-remove
-                            // from the main loop, so the id is invalid after firing.
-                            debounce_clear.take();
-                            let config = ConfigManager::global().config_snapshot();
-                            bar_manager::sync_monitors_when_ready(&display, &config);
-                        },
-                    )));
-                });
-        }
-        {
-            let display_for_hotplug = display.clone();
-            let debounce = debounce_source;
-            display
-                .monitors()
-                .connect_notify_local(Some("n-items"), move |_monitors, _| {
-                    info!("Monitor count changed (notify::n-items), syncing...");
-                    BarManager::global().hide_all();
-                    // Cancel any pending debounce from a previous signal
-                    if let Some(source) = debounce.take() {
-                        source.remove();
-                    }
-                    let display = display_for_hotplug.clone();
-                    let debounce_clear = debounce.clone();
-                    debounce.set(Some(gtk4::glib::timeout_add_local_once(
-                        std::time::Duration::from_millis(300),
-                        move || {
-                            // Clear stale SourceId — one-shot timers auto-remove
-                            // from the main loop, so the id is invalid after firing.
-                            debounce_clear.take();
-                            let config = ConfigManager::global().config_snapshot();
-                            bar_manager::sync_monitors_when_ready(&display, &config);
-                        },
-                    )));
-                });
-        }
-
-        // Initialize panel IPC listener unconditionally (handles CLI → panel messages).
-        // This must be created regardless of OSD enabled state so that
-        // `vibepanel inhibit` and other CLI commands always work.
-        {
-            use crate::services::ipc::{IpcListener, IpcMessage};
-
-            let osd_overlay: OsdOverlaySlot = Rc::new(RefCell::new(None));
-            replace_osd_overlay(app, &osd_overlay, &config_for_activate.osd);
-
-            let app_weak = app.downgrade();
-            let osd_for_reload = Rc::clone(&osd_overlay);
-            ConfigManager::global().on_osd_change(move |config| {
-                let Some(app) = app_weak.upgrade() else {
-                    return;
-                };
-                replace_osd_overlay(&app, &osd_for_reload, config);
-            });
-
-            if let Some(listener) = IpcListener::new() {
-                let osd_for_ipc = Rc::clone(&osd_overlay);
-
-                listener.borrow().connect(move |msg| {
-                    match &msg {
-                        IpcMessage::ToggleInhibitor => {
-                            debug!("IPC: toggling idle inhibitor");
-                            services::idle_inhibitor::IdleInhibitorService::global().toggle();
-                        }
-                        // OSD-visual messages: forward to OSD overlay if enabled.
-                        IpcMessage::Volume { .. }
-                        | IpcMessage::VolumeUnavailable
-                        | IpcMessage::Brightness { .. } => {
-                            let overlay = osd_for_ipc.borrow().clone();
-                            if let Some(overlay) = overlay {
-                                overlay.handle_ipc_message(&msg);
-                            }
-                        }
-                        IpcMessage::Bar { action } => {
-                            use crate::services::ipc::BarIpcAction;
-                            let manager = BarManager::global();
-                            match action {
-                                BarIpcAction::Show => manager.ipc_show(),
-                                BarIpcAction::Hide => manager.ipc_hide(),
-                                BarIpcAction::Toggle => manager.ipc_toggle(),
-                            }
-                        }
-                        IpcMessage::Popover { action } => {
-                            use crate::popover_registry::{self as registry, DispatchAction};
-                            use crate::services::ipc::PopoverIpcAction;
-                            match action {
-                                PopoverIpcAction::Show(name) => {
-                                    registry::dispatch(name, DispatchAction::Show);
-                                }
-                                PopoverIpcAction::Hide(None) => {
-                                    crate::popover_tracker::PopoverTracker::global()
-                                        .dismiss_active();
-                                }
-                                PopoverIpcAction::Hide(Some(name)) => {
-                                    registry::dispatch(name, DispatchAction::Hide);
-                                }
-                                PopoverIpcAction::Toggle(name) => {
-                                    registry::dispatch(name, DispatchAction::Toggle);
-                                }
-                            }
-                        }
-                    }
-                });
-
-                // Attach listener to the application so it stays alive.
-                // SAFETY: Key is unique to vibepanel; stored type matches what
-                // would be retrieved. The data keeps the Rc alive for the
-                // application's lifetime.
-                unsafe {
-                    app.set_data("vibepanel-ipc-listener", listener);
-                }
-                debug!("IPC listener initialized and attached to application");
-            }
-
-            crate::services::battery_alert::BatteryAlertController::global()
-                .configure(config_for_activate.battery_alert_config());
-            debug!("Battery alert controller initialized");
-
-            widgets::polkit_window::install(app);
-            crate::services::polkit_agent::PolkitAgent::global()
-                .set_enabled(config_for_activate.polkit.enabled);
-        }
+        init_bars(app, &display, &config_for_activate);
+        init_surfaces(app, &config_for_activate);
 
         // Start config file watcher for live reload
         ConfigManager::global().start_watching();
@@ -906,6 +701,228 @@ fn run_gtk_app(config: Config, config_source: Option<PathBuf>) -> ExitCode {
         error!("GTK application exited with error");
         ExitCode::FAILURE
     }
+}
+
+/// Initialize everything shared by all surfaces (theming, icons, blur, ...).
+///
+/// Nothing here depends on bars existing. Returns the default display, or
+/// `None` if no display server is reachable.
+fn init_core(config: &Config) -> Option<gtk4::gdk::Display> {
+    // Load CSS styling
+    bar::load_css(config);
+
+    // Initialize theming services with config values
+    // IconsService must be initialized before widgets are created
+    services::icons::IconsService::init_global(
+        &config.theme.icons.theme,
+        config.theme.icons.weight,
+    );
+    debug!(
+        "Icons service initialized with theme: {}, weight: {}",
+        config.theme.icons.theme, config.theme.icons.weight
+    );
+
+    // Initialize theming-related services with theme-derived styles
+    let palette = ConfigManager::global().palette();
+    let surface_styles = palette.surface_styles();
+    services::surfaces::SurfaceStyleManager::init_global_with_config(
+        surface_styles.clone(),
+        config.advanced.pango_font_rendering,
+    );
+    debug!(
+        "Surface style manager initialized with theme styles (pango_font_rendering={})",
+        config.advanced.pango_font_rendering
+    );
+    // Initialize idle inhibitor service (Wayland idle-inhibit + logind)
+    let _ = services::idle_inhibitor::IdleInhibitorService::global();
+    debug!("Idle inhibitor service initialized");
+
+    // Get the default display (returned for bar and surface setup)
+    let display = match gtk4::gdk::Display::default() {
+        Some(d) => d,
+        None => {
+            error!("Could not get default display - is a display server running?");
+            return None;
+        }
+    };
+
+    // Initialize background effect (blur) service unconditionally so that
+    // hot-reloading `theme.blur = true` at runtime works.  The service is
+    // cheap when the compositor lacks ext-background-effect support, and
+    // call-sites already gate on `blur_enabled()`.
+    services::background_effect::BackgroundEffectManager::init_global();
+    debug!("Background effect (blur) service initialized");
+
+    Some(display)
+}
+
+/// Create bar windows for the current monitors and keep them in sync on hot-plug.
+fn init_bars(app: &Application, display: &gtk4::gdk::Display, config: &Config) {
+    // Weather only feeds bar widgets (clock, weather).
+    ConfigManager::global().apply_weather_config();
+
+    // Initialize bar manager and sync bars to current monitors
+    let bar_manager = BarManager::global();
+    bar_manager.init(app);
+    bar_manager.sync_monitors(display, config);
+
+    info!(
+        "Bar(s) created: {} bar(s) with {} widget handle(s)",
+        bar_manager.bar_count(),
+        bar_manager.handle_count()
+    );
+
+    // Connect monitor change signals for hot-plug support.
+    // We capture the display directly so sync_monitors is called unconditionally,
+    // even when monitors.n_items() == 0 (all monitors disconnected). This ensures
+    // bars for removed monitors are properly cleaned up.
+    //
+    // We connect to both `items_changed` and `notify::n-items` because some
+    // Wayland compositors/GTK4 versions don't reliably emit `items_changed`.
+    //
+    // Both handlers share a debounce timer: on each signal we hide bars
+    // immediately (to avoid wrong-monitor rendering) and schedule
+    // reconfiguration after 300ms. This gives the compositor time to fully
+    // register new outputs in its IPC before show_if commands query it.
+    let debounce_source: std::rc::Rc<std::cell::Cell<Option<gtk4::glib::SourceId>>> =
+        std::rc::Rc::new(std::cell::Cell::new(None));
+    {
+        let display_for_hotplug = display.clone();
+        let debounce = debounce_source.clone();
+        display
+            .monitors()
+            .connect_items_changed(move |_monitors, _pos, _removed, _added| {
+                info!("Monitor configuration changed (items_changed), syncing...");
+                BarManager::global().hide_all();
+                // Cancel any pending debounce from a previous signal
+                if let Some(source) = debounce.take() {
+                    source.remove();
+                }
+                let display = display_for_hotplug.clone();
+                let debounce_clear = debounce.clone();
+                debounce.set(Some(gtk4::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(300),
+                    move || {
+                        // Clear stale SourceId — one-shot timers auto-remove
+                        // from the main loop, so the id is invalid after firing.
+                        debounce_clear.take();
+                        let config = ConfigManager::global().config_snapshot();
+                        bar_manager::sync_monitors_when_ready(&display, &config);
+                    },
+                )));
+            });
+    }
+    {
+        let display_for_hotplug = display.clone();
+        let debounce = debounce_source;
+        display
+            .monitors()
+            .connect_notify_local(Some("n-items"), move |_monitors, _| {
+                info!("Monitor count changed (notify::n-items), syncing...");
+                BarManager::global().hide_all();
+                // Cancel any pending debounce from a previous signal
+                if let Some(source) = debounce.take() {
+                    source.remove();
+                }
+                let display = display_for_hotplug.clone();
+                let debounce_clear = debounce.clone();
+                debounce.set(Some(gtk4::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(300),
+                    move || {
+                        // Clear stale SourceId — one-shot timers auto-remove
+                        // from the main loop, so the id is invalid after firing.
+                        debounce_clear.take();
+                        let config = ConfigManager::global().config_snapshot();
+                        bar_manager::sync_monitors_when_ready(&display, &config);
+                    },
+                )));
+            });
+    }
+}
+
+/// Initialize non-bar surfaces and the IPC listener (OSD, battery alerts, polkit).
+fn init_surfaces(app: &Application, config: &Config) {
+    use crate::services::ipc::{IpcListener, IpcMessage};
+
+    let osd_overlay: OsdOverlaySlot = Rc::new(RefCell::new(None));
+    replace_osd_overlay(app, &osd_overlay, &config.osd);
+
+    let app_weak = app.downgrade();
+    let osd_for_reload = Rc::clone(&osd_overlay);
+    ConfigManager::global().on_osd_change(move |osd_config| {
+        let Some(app) = app_weak.upgrade() else {
+            return;
+        };
+        replace_osd_overlay(&app, &osd_for_reload, osd_config);
+    });
+
+    // Initialize panel IPC listener unconditionally (handles CLI → panel messages).
+    // This must be created regardless of OSD enabled state so that
+    // `vibepanel inhibit` and other CLI commands always work.
+    if let Some(listener) = IpcListener::new() {
+        let osd_for_ipc = Rc::clone(&osd_overlay);
+
+        listener.borrow().connect(move |msg| {
+            match &msg {
+                IpcMessage::ToggleInhibitor => {
+                    debug!("IPC: toggling idle inhibitor");
+                    services::idle_inhibitor::IdleInhibitorService::global().toggle();
+                }
+                // OSD-visual messages: forward to OSD overlay if enabled.
+                IpcMessage::Volume { .. }
+                | IpcMessage::VolumeUnavailable
+                | IpcMessage::Brightness { .. } => {
+                    let overlay = osd_for_ipc.borrow().clone();
+                    if let Some(overlay) = overlay {
+                        overlay.handle_ipc_message(&msg);
+                    }
+                }
+                IpcMessage::Bar { action } => {
+                    use crate::services::ipc::BarIpcAction;
+                    let manager = BarManager::global();
+                    match action {
+                        BarIpcAction::Show => manager.ipc_show(),
+                        BarIpcAction::Hide => manager.ipc_hide(),
+                        BarIpcAction::Toggle => manager.ipc_toggle(),
+                    }
+                }
+                IpcMessage::Popover { action } => {
+                    use crate::popover_registry::{self as registry, DispatchAction};
+                    use crate::services::ipc::PopoverIpcAction;
+                    match action {
+                        PopoverIpcAction::Show(name) => {
+                            registry::dispatch(name, DispatchAction::Show);
+                        }
+                        PopoverIpcAction::Hide(None) => {
+                            crate::popover_tracker::PopoverTracker::global().dismiss_active();
+                        }
+                        PopoverIpcAction::Hide(Some(name)) => {
+                            registry::dispatch(name, DispatchAction::Hide);
+                        }
+                        PopoverIpcAction::Toggle(name) => {
+                            registry::dispatch(name, DispatchAction::Toggle);
+                        }
+                    }
+                }
+            }
+        });
+
+        // Attach listener to the application so it stays alive.
+        // SAFETY: Key is unique to vibepanel; stored type matches what
+        // would be retrieved. The data keeps the Rc alive for the
+        // application's lifetime.
+        unsafe {
+            app.set_data("vibepanel-ipc-listener", listener);
+        }
+        debug!("IPC listener initialized and attached to application");
+    }
+
+    crate::services::battery_alert::BatteryAlertController::global()
+        .configure(config.battery_alert_config());
+    debug!("Battery alert controller initialized");
+
+    widgets::polkit_window::install(app);
+    crate::services::polkit_agent::PolkitAgent::global().set_enabled(config.polkit.enabled);
 }
 
 #[cfg(test)]
