@@ -48,6 +48,7 @@ pub mod network;
 pub mod nm_secret_agent;
 pub mod notification;
 pub mod polkit_agent;
+pub mod power;
 pub mod power_profile;
 pub mod sleep_watcher;
 pub mod state;

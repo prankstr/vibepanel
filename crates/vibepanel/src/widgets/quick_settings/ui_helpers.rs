@@ -422,18 +422,11 @@ impl AccordionManager {
         }
     }
 
-    /// Set up accordion behavior with an optional post-toggle callback.
-    ///
-    /// The callback is invoked after the revealer and arrow state are updated.
-    /// The callback receives `true` if expanding, `false` if collapsing.
-    ///
-    /// Use this for cards that need custom behavior on expand/collapse,
-    /// such as updating a subtitle label.
-    pub fn setup_expander_with_callback(
+    /// Toggle the card and collapse its row's other expanded cards.
+    pub fn setup_expander(
         accordion: &Rc<Self>,
         card: &Rc<dyn ExpandableCard>,
         expander_btn: &Button,
-        on_toggle: Option<Rc<dyn Fn(bool)>>,
     ) -> gtk4::glib::SignalHandlerId {
         let accordion = Rc::clone(accordion);
         let revealer = card.base().revealer.borrow().clone();
@@ -459,11 +452,6 @@ impl AccordionManager {
                 } else {
                     arrow.widget().remove_css_class(state::EXPANDED);
                 }
-            }
-
-            // Invoke custom callback if provided
-            if let Some(ref callback) = on_toggle {
-                callback(expanding);
             }
         })
     }

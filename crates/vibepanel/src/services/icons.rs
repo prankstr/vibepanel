@@ -314,6 +314,7 @@ fn material_symbol_lookup(icon_name: &str) -> Option<&'static str> {
         "system-shutdown-symbolic" => "power_settings_new",
         "system-reboot-symbolic" => "restart_alt",
         "system-suspend-symbolic" => "bedtime",
+        "system-hibernate-symbolic" => "mode_standby",
         "system-lock-screen-symbolic" => "lock",
         "system-log-out-symbolic" => "logout",
 
@@ -969,6 +970,12 @@ pub fn gtk_icon_candidates(logical: &str) -> &'static [&'static str] {
             "system-suspend-symbolic",
             "system-suspend",
             "night-light-symbolic",
+        ],
+        "system-hibernate-symbolic" => &[
+            "system-hibernate-symbolic",
+            "system-suspend-hibernate-symbolic",
+            "system-suspend-hibernate",
+            "system-suspend-symbolic",
         ],
         "system-lock-screen-symbolic" => &[
             "system-lock-screen-symbolic",

@@ -47,6 +47,14 @@ pub enum BarIpcAction {
     Toggle,
 }
 
+/// Power menu actions for IPC control.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PowerMenuIpcAction {
+    Show,
+    Hide,
+    Toggle,
+}
+
 /// Popover control actions for IPC.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PopoverIpcAction {
@@ -73,6 +81,8 @@ pub enum IpcMessage {
     Bar { action: BarIpcAction },
     /// Control a popover (open/close/toggle).
     Popover { action: PopoverIpcAction },
+    /// Control the power menu (show/hide/toggle).
+    PowerMenu { action: PowerMenuIpcAction },
 }
 
 impl IpcMessage {
@@ -95,6 +105,11 @@ impl IpcMessage {
                 PopoverIpcAction::Hide(None) => "popover:hide".to_string(),
                 PopoverIpcAction::Hide(Some(name)) => format!("popover:hide:{}", name),
                 PopoverIpcAction::Toggle(name) => format!("popover:toggle:{}", name),
+            },
+            IpcMessage::PowerMenu { action } => match action {
+                PowerMenuIpcAction::Show => "power_menu:show".to_string(),
+                PowerMenuIpcAction::Hide => "power_menu:hide".to_string(),
+                PowerMenuIpcAction::Toggle => "power_menu:toggle".to_string(),
             },
         }
     }
@@ -129,6 +144,16 @@ impl IpcMessage {
                 _ => return None,
             };
             return Some(IpcMessage::Bar { action });
+        }
+        // Power menu commands: power_menu:show, power_menu:hide, power_menu:toggle
+        if let Some(rest) = s.strip_prefix("power_menu:") {
+            let action = match rest {
+                "show" => PowerMenuIpcAction::Show,
+                "hide" => PowerMenuIpcAction::Hide,
+                "toggle" => PowerMenuIpcAction::Toggle,
+                _ => return None,
+            };
+            return Some(IpcMessage::PowerMenu { action });
         }
         // Popover commands: popover:show:<widget>, popover:hide, popover:hide:<widget>,
         //                   popover:toggle:<widget>
@@ -398,6 +423,24 @@ mod tests {
                     action: PopoverIpcAction::Toggle("quick-settings".to_string()),
                 },
             ),
+            (
+                "power menu show",
+                IpcMessage::PowerMenu {
+                    action: PowerMenuIpcAction::Show,
+                },
+            ),
+            (
+                "power menu hide",
+                IpcMessage::PowerMenu {
+                    action: PowerMenuIpcAction::Hide,
+                },
+            ),
+            (
+                "power menu toggle",
+                IpcMessage::PowerMenu {
+                    action: PowerMenuIpcAction::Toggle,
+                },
+            ),
         ];
 
         for (name, msg) in cases {
@@ -474,6 +517,9 @@ mod tests {
             ("popover without action", "popover:"),
             ("popover unknown action", "popover:unknown:foo"),
             ("bare popover", "popover"),
+            ("power menu without action", "power_menu:"),
+            ("power menu unknown action", "power_menu:open"),
+            ("bare power menu", "power_menu"),
         ];
 
         for (name, wire) in cases {

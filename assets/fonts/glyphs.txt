@@ -58,6 +58,7 @@ memory
 memory_alt
 mic
 mic_off
+mode_standby
 more_horiz
 more_vert
 mouse

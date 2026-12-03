@@ -196,6 +196,7 @@ bindel = , XF86AudioLowerVolume, exec, vibepanel volume dec
 bindel = , XF86MonBrightnessUp, exec, vibepanel brightness inc
 bindel = , XF86MonBrightnessDown, exec, vibepanel brightness dec
 bind = SUPER, S, exec, vibepanel popover toggle quick-settings
+bind = SUPER, Escape, exec, vibepanel power-menu
 bind = SUPER, B, exec, vibepanel bar toggle
 ```
 

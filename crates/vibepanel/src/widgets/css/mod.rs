@@ -45,6 +45,7 @@ mod mango_layout;
 mod media;
 mod notifications;
 mod osd;
+mod power_menu;
 mod quick_settings;
 mod system;
 mod tray;
@@ -84,12 +85,13 @@ pub fn widget_css(config: &Config) -> String {
     let battery_css = battery::css();
     let notifications_css = notifications::css(animations);
     let osd_css = osd::css();
+    let power_menu_css = power_menu::css();
     let media_css = media::css(animations);
     let mango_layout_css = mango_layout::css();
     let system_css = system::css();
     let weather_css = weather::css();
 
     format!(
-        "{bar_css}\n{tray_css}\n{buttons_css}\n{calendar_css}\n{quick_settings_css}\n{battery_css}\n{notifications_css}\n{osd_css}\n{media_css}\n{mango_layout_css}\n{system_css}\n{weather_css}"
+        "{bar_css}\n{tray_css}\n{buttons_css}\n{calendar_css}\n{quick_settings_css}\n{battery_css}\n{notifications_css}\n{osd_css}\n{power_menu_css}\n{media_css}\n{mango_layout_css}\n{system_css}\n{weather_css}"
     )
 }

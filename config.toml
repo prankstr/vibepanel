@@ -55,11 +55,7 @@ background_opacity = 1.0
 #   critical_threshold = 5
 #
 #   [widgets.quick_settings]
-#   # shutdown_command = "loginctl poweroff"
-#   # reboot_command = "loginctl reboot"
-#   # suspend_command = "loginctl suspend"
-#   # lock_command = "loginctl lock-session"
-#   # logout_command = "niri msg action quit"  # unset/empty = compositor IPC logout
+#   # Power commands live in [power]. The legacy *_command options here still work and win over [power].
 #   # remember_expanded_state = true  # Keep cards expanded across panel close/open
 #
 #   [widgets.media]
@@ -152,6 +148,21 @@ allow_overdrive = false
 # Handle polkit authentication prompts (pkexec, systemctl, mounting, ...) in VibePanel.
 # Only one agent can run per session: disable other agents (polkit-gnome, hyprpolkitagent, ...) first.
 enabled = false
+
+[power]
+# Power actions shown in quick settings and the power menu (`vibepanel power-menu`), in this order.
+# Holding the quick settings power toggle runs the first available action.
+# In the power menu, keys 1-6 run actions immediately by configured position.
+# A hidden action leaves its key unused.
+# Valid actions: "shutdown", "reboot", "suspend", "hibernate", "lock", "logout".
+# Hibernate is hidden automatically when the system can't hibernate.
+actions = ["shutdown", "reboot", "suspend", "lock", "logout", "hibernate"]
+# shutdown_command = "systemctl poweroff"
+# reboot_command = "systemctl reboot"
+# suspend_command = "systemctl suspend"
+# hibernate_command = "systemctl hibernate"
+# lock_command = "loginctl lock-session"
+# logout_command = "niri msg action quit"  # unset/empty = compositor IPC logout
 
 [weather]
 # Shared weather data settings for the weather widget and weather-enabled surfaces.

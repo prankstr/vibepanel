@@ -1,13 +1,11 @@
 //! Power menu card for Quick Settings panel.
 //!
-//! Provides power actions with hold-to-confirm UX:
-//! - Shutdown, Reboot, Suspend, Lock, Log Out
-//! - Toggle card: Hold for [`HOLD_DURATION_MS`] to execute Shutdown (default action)
+//! Provides the `[power]` actions with hold-to-confirm UX:
+//! - Toggle card: Hold for [`HOLD_DURATION_MS`] to execute the first action
 //! - Chevron: Click to expand/collapse action list
 //! - Action rows: Hold for [`HOLD_DURATION_MS`] to execute
 
 use std::cell::{Cell, RefCell};
-use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -15,140 +13,21 @@ use gtk4::gdk::BUTTON_PRIMARY;
 use gtk4::glib::{self, SourceId};
 use gtk4::prelude::*;
 use gtk4::{
-    Align, Box as GtkBox, Button, EventControllerKey, GestureClick, ListBox, ListBoxRow,
-    Orientation, Overlay, Revealer, RevealerTransitionType,
+    Align, Box as GtkBox, Button, EventControllerFocus, EventControllerKey, GestureClick, ListBox,
+    ListBoxRow, Orientation, Overlay, Revealer, RevealerTransitionType,
 };
 use tr::tr;
-use tracing::{debug, warn};
 
-use crate::services::compositor::CompositorManager;
 use crate::services::config_manager::ConfigManager;
 use crate::services::icons::IconsService;
+use crate::services::power::{self, PowerAction};
 use crate::styles::{color, qs, row};
 
-use super::bar_widget::PowerCommandsConfig;
 use super::components::{CardLabel, ToggleCard};
 use super::ui_helpers::{ExpandableCard, ExpandableCardBase, create_qs_list_box};
 
 /// Animation duration for hold-to-confirm (ms).
 const HOLD_DURATION_MS: u64 = 800;
-
-/// A power action definition.
-struct PowerAction {
-    /// Unique identifier for the action.
-    id: &'static str,
-    /// Icon name (GTK/Material mapped).
-    icon: &'static str,
-}
-
-/// Available power actions.
-const POWER_ACTIONS: &[PowerAction] = &[
-    PowerAction {
-        id: "shutdown",
-        icon: "system-shutdown-symbolic",
-    },
-    PowerAction {
-        id: "reboot",
-        icon: "system-reboot-symbolic",
-    },
-    PowerAction {
-        id: "suspend",
-        icon: "system-suspend-symbolic",
-    },
-    PowerAction {
-        id: "lock",
-        icon: "system-lock-screen-symbolic",
-    },
-    PowerAction {
-        id: "logout",
-        icon: "system-log-out-symbolic",
-    },
-];
-
-impl PowerAction {
-    /// Translated display label.
-    fn label(&self) -> String {
-        match self.id {
-            "shutdown" => tr!("Shut Down"),
-            "reboot" => tr!("Reboot"),
-            "suspend" => tr!("Suspend"),
-            "lock" => tr!("Lock"),
-            "logout" => tr!("Log Out"),
-            other => other.to_string(),
-        }
-    }
-}
-
-fn command_for_action<'a>(action: &PowerAction, commands: &'a PowerCommandsConfig) -> &'a str {
-    match action.id {
-        "shutdown" => &commands.shutdown,
-        "reboot" => &commands.reboot,
-        "suspend" => &commands.suspend,
-        "lock" => &commands.lock,
-        "logout" => &commands.logout,
-        _ => "",
-    }
-}
-
-/// Execute a power action command.
-fn execute_power_action(action: &PowerAction, command: &str) {
-    let command = command.trim();
-
-    // Special handling for logout - use compositor IPC unless overridden.
-    if action.id == "logout" && command.is_empty() {
-        debug!("Executing logout via compositor IPC");
-        CompositorManager::global().quit_compositor();
-        return;
-    }
-
-    if command.is_empty() {
-        warn!("Power action {} has no command", action.id);
-        return;
-    }
-
-    debug!("Executing power action {}: sh -c {}", action.id, command);
-
-    let action_id = action.id;
-    let command = command.to_string();
-    match Command::new("sh")
-        .arg("-c")
-        .arg(&command)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
-        Ok(child) => {
-            debug!("Power action {} spawned successfully", action_id);
-            std::thread::spawn(move || match child.wait_with_output() {
-                Ok(output) if output.status.success() => {}
-                Ok(output) => {
-                    let stderr = String::from_utf8_lossy(&output.stderr);
-                    let stderr = stderr.trim();
-                    if stderr.is_empty() {
-                        warn!(
-                            "Power action {} command {:?} exited with {}",
-                            action_id, command, output.status
-                        );
-                    } else {
-                        warn!(
-                            "Power action {} command {:?} exited with {}: {}",
-                            action_id, command, output.status, stderr
-                        );
-                    }
-                }
-                Err(e) => warn!(
-                    "Failed to wait for power action {} command {:?}: {}",
-                    action_id, command, e
-                ),
-            });
-        }
-        Err(e) => warn!(
-            "Failed to execute power action {} with command {:?}: {}",
-            action_id, command, e
-        ),
-    }
-}
 
 /// State for managing hold-to-confirm gesture (mouse/touch and keyboard).
 struct HoldToConfirmState {
@@ -158,6 +37,8 @@ struct HoldToConfirmState {
     anim_id: RefCell<Option<SourceId>>,
     /// Whether we're currently in the confirming state.
     is_confirming: Cell<bool>,
+    /// Stays set after confirmation until release, so key repeat can't rearm it.
+    held_key: Cell<Option<u32>>,
     /// Animation start time (ms since epoch, approximate).
     start_time: Cell<u64>,
     /// Weak ref to progress overlay for CSS/size resets.
@@ -172,6 +53,7 @@ impl HoldToConfirmState {
             timeout_id: RefCell::new(None),
             anim_id: RefCell::new(None),
             is_confirming: Cell::new(false),
+            held_key: Cell::new(None),
             start_time: Cell::new(0),
             progress: weak,
         }
@@ -186,6 +68,11 @@ impl HoldToConfirmState {
             id.remove();
         }
         self.is_confirming.set(false);
+    }
+
+    fn interrupt(&self) {
+        self.held_key.set(None);
+        self.cancel_and_reset();
     }
 
     /// Cancel and reset progress bar visuals (CSS classes + width).
@@ -233,12 +120,14 @@ impl HoldToConfirmState {
         let width_weak = width_widget_weak.clone();
         let anim_id = glib::timeout_add_local(Duration::from_millis(ANIM_FRAME_MS), move || {
             if !state_anim.is_confirming.get() {
+                state_anim.anim_id.take();
                 return glib::ControlFlow::Break;
             }
-            let Some(progress) = state_anim.progress.upgrade() else {
-                return glib::ControlFlow::Break;
-            };
-            let Some(width_widget) = width_weak.upgrade() else {
+            let (Some(progress), Some(width_widget)) =
+                (state_anim.progress.upgrade(), width_weak.upgrade())
+            else {
+                state_anim.anim_id.take();
+                state_anim.cancel_and_reset();
                 return glib::ControlFlow::Break;
             };
 
@@ -262,14 +151,8 @@ impl HoldToConfirmState {
         let timeout_id =
             glib::timeout_add_local_once(Duration::from_millis(HOLD_DURATION_MS), move || {
                 if state_timeout.is_confirming.get() {
-                    state_timeout.cancel();
-                    if let Some(progress) = state_timeout.progress.upgrade() {
-                        progress.remove_css_class(qs::POWER_CONFIRMING);
-                        if let Some(parent) = progress.parent() {
-                            parent.remove_css_class(qs::POWER_CONFIRMING);
-                        }
-                        progress.set_size_request(0, -1);
-                    }
+                    state_timeout.timeout_id.take();
+                    state_timeout.cancel_and_reset();
                     on_confirmed();
                 }
             });
@@ -295,7 +178,8 @@ fn setup_hold_to_confirm<W1, W2, F>(
     width_widget: &W2,
     progress_overlay: &GtkBox,
     on_confirmed: F,
-) where
+) -> Rc<HoldToConfirmState>
+where
     W1: IsA<gtk4::Widget>,
     W2: IsA<gtk4::Widget>,
     F: Fn() + 'static,
@@ -304,6 +188,18 @@ fn setup_hold_to_confirm<W1, W2, F>(
     let width_widget_weak: glib::WeakRef<gtk4::Widget> = glib::WeakRef::new();
     width_widget_weak.set(Some(width_widget.upcast_ref()));
     let on_confirmed: Rc<dyn Fn()> = Rc::new(on_confirmed);
+
+    // A hidden or unfocused control may never receive the release event.
+    {
+        let state = Rc::clone(&state);
+        gesture_widget.connect_unmap(move |_| state.interrupt());
+    }
+    {
+        let state = Rc::clone(&state);
+        let focus = EventControllerFocus::new();
+        focus.connect_leave(move |_| state.interrupt());
+        gesture_widget.add_controller(focus);
+    }
 
     // --- Mouse / touch: GestureClick ---
     let gesture = GestureClick::new();
@@ -340,12 +236,12 @@ fn setup_hold_to_confirm<W1, W2, F>(
         let state = Rc::clone(&state);
         let width_weak = width_widget_weak.clone();
         let on_confirmed = Rc::clone(&on_confirmed);
-        key_ctrl.connect_key_pressed(move |_, keyval, _, _| {
+        key_ctrl.connect_key_pressed(move |_, keyval, keycode, _| {
             if !is_confirm_key(keyval) {
                 return glib::Propagation::Proceed;
             }
-            // Ignore key-repeat while already holding
-            if !state.is_confirming.get() {
+            if state.held_key.get().is_none() && !state.is_confirming.get() {
+                state.held_key.set(Some(keycode));
                 state.begin(&width_weak, &on_confirmed);
             }
             glib::Propagation::Stop
@@ -353,14 +249,15 @@ fn setup_hold_to_confirm<W1, W2, F>(
     }
     {
         let state = Rc::clone(&state);
-        key_ctrl.connect_key_released(move |_, keyval, _, _| {
-            if is_confirm_key(keyval) {
-                state.cancel_and_reset();
+        key_ctrl.connect_key_released(move |_, _, keycode, _| {
+            if state.held_key.get() == Some(keycode) {
+                state.interrupt();
             }
         });
     }
 
     gesture_widget.add_controller(key_ctrl);
+    state
 }
 
 /// Whether a key is a hold-to-confirm activation key (Return/Enter/Space).
@@ -375,19 +272,21 @@ fn is_confirm_key(keyval: gtk4::gdk::Key) -> bool {
 pub struct PowerCardExpanderState {
     /// Base expandable card state.
     pub base: ExpandableCardBase,
+    holds: Vec<Rc<HoldToConfirmState>>,
 }
 
 impl PowerCardExpanderState {
-    pub fn new() -> Self {
+    fn new() -> Self {
         Self {
             base: ExpandableCardBase::new(),
+            holds: Vec::new(),
         }
     }
-}
 
-impl Default for PowerCardExpanderState {
-    fn default() -> Self {
-        Self::new()
+    pub(super) fn cancel_holds(&self) {
+        for hold in &self.holds {
+            hold.interrupt();
+        }
     }
 }
 
@@ -399,29 +298,31 @@ impl ExpandableCard for PowerCardExpanderState {
 
 /// Build power card with expander and ListRows.
 ///
-/// - Toggle button: Hold-to-confirm for Shutdown (default action)
+/// - Toggle button: Hold-to-confirm for the first action in `power.actions`
 /// - Chevron button: Caller is responsible for setting up click handler
 /// - Rows: Hold-to-confirm for each action
 ///
 /// Returns `(card, revealer, state, expander_button)` - caller is responsible for
-/// setting up the expander button click handler via `AccordionManager::setup_expander_with_callback`,
+/// setting up the expander button click handler via `AccordionManager::setup_expander`,
 /// which handles accordion behavior, revealer toggling, and arrow CSS updates.
-/// The caller can provide an `on_toggle` callback to update the subtitle text.
+/// Returns `None` when no action is available (e.g. only hibernate is
+/// configured and the system can't hibernate).
 pub fn build_power_card_expander(
-    commands: PowerCommandsConfig,
-) -> (
+    actions: &[PowerAction],
+) -> Option<(
     gtk4::Widget,
     Revealer,
     Rc<PowerCardExpanderState>,
     Option<Button>,
-) {
-    let state = Rc::new(PowerCardExpanderState::new());
+)> {
+    let primary = *actions.first()?;
+    let mut state = PowerCardExpanderState::new();
 
     // Build the card using ToggleCard pattern
     let card = ToggleCard::builder()
-        .icon("system-shutdown-symbolic")
+        .icon(primary.icon())
         .label(&tr!("Power"))
-        .subtitle(&tr!("Hold to shut down"))
+        .subtitle(&primary.hold_hint())
         .active(false)
         .sensitive(true)
         .icon_active(false)
@@ -431,7 +332,6 @@ pub fn build_power_card_expander(
 
     // Store base references
     *state.base.card_icon.borrow_mut() = Some(card.icon_handle.clone());
-    *state.base.subtitle.borrow_mut() = card.subtitle.clone();
     *state.base.arrow.borrow_mut() = card.expander_icon.clone();
 
     // Build revealer with power action rows
@@ -440,7 +340,7 @@ pub fn build_power_card_expander(
     revealer.set_transition_type(RevealerTransitionType::SlideDown);
     revealer.set_transition_duration(ConfigManager::global().animation_duration(250));
 
-    let details = build_power_details_with_commands(&commands);
+    let details = build_power_details(actions, &mut state);
     revealer.set_child(Some(&details.container));
 
     *state.base.revealer.borrow_mut() = Some(revealer.clone());
@@ -465,15 +365,12 @@ pub fn build_power_card_expander(
     card_overlay.add_overlay(&card.card);
     card_overlay.set_measure_overlay(&card.card, true);
 
-    // Set up TOGGLE BUTTON: Hold-to-confirm for Shutdown (default action)
+    // Set up TOGGLE BUTTON: Hold-to-confirm for the primary action
     // Gesture on toggle button, but width calculated from card_overlay (full card width)
-    {
-        let shutdown_action = &POWER_ACTIONS[0]; // Shutdown action (index 0)
-        let shutdown_command = command_for_action(shutdown_action, &commands).to_string();
-        setup_hold_to_confirm(&card.toggle, &card_overlay, &progress, move || {
-            execute_power_action(shutdown_action, &shutdown_command);
-        });
-    }
+    let hold = setup_hold_to_confirm(&card.toggle, &card_overlay, &progress, move || {
+        power::execute(primary);
+    });
+    state.holds.push(hold);
 
     // NOTE: Chevron button click handler is NOT connected here.
     // The caller must set up the handler to ensure proper accordion behavior
@@ -484,7 +381,12 @@ pub fn build_power_card_expander(
     wrapper.append(&card_overlay);
     // Don't hexpand the wrapper - let it size from the card content
 
-    (wrapper.upcast(), revealer, state, card.expander_button)
+    Some((
+        wrapper.upcast(),
+        revealer,
+        Rc::new(state),
+        card.expander_button,
+    ))
 }
 
 /// Result of building power details section.
@@ -493,17 +395,18 @@ struct PowerDetailsResult {
     list_box: ListBox,
 }
 
-fn build_power_details_with_commands(commands: &PowerCommandsConfig) -> PowerDetailsResult {
+fn build_power_details(
+    actions: &[PowerAction],
+    state: &mut PowerCardExpanderState,
+) -> PowerDetailsResult {
     let container = GtkBox::new(Orientation::Vertical, 0);
     container.add_css_class(qs::POWER_DETAILS);
 
     let list_box = create_qs_list_box();
 
     // Add a row for each power action
-    for action in POWER_ACTIONS {
-        let command = command_for_action(action, commands).to_string();
-        let row = build_power_action_row_with_command(action, command);
-        list_box.append(&row);
+    for &action in actions {
+        list_box.append(&build_power_action_row(action, state));
     }
 
     container.append(&list_box);
@@ -515,10 +418,7 @@ fn build_power_details_with_commands(commands: &PowerCommandsConfig) -> PowerDet
 }
 
 /// Build a power action row with hold-to-confirm.
-fn build_power_action_row_with_command(
-    action: &'static PowerAction,
-    command: String,
-) -> ListBoxRow {
+fn build_power_action_row(action: PowerAction, state: &mut PowerCardExpanderState) -> ListBoxRow {
     let list_row = ListBoxRow::new();
     list_row.add_css_class(row::QS);
     list_row.add_css_class(row::BASE);
@@ -548,7 +448,7 @@ fn build_power_action_row_with_command(
 
     // Icon
     let icons = IconsService::global();
-    let icon = icons.create_icon(action.icon, &[row::QS_ICON, color::PRIMARY]);
+    let icon = icons.create_icon(action.icon(), &[row::QS_ICON, color::PRIMARY]);
     hbox.append(&icon.widget());
 
     // Title using CardLabel for consistency
@@ -565,9 +465,10 @@ fn build_power_action_row_with_command(
     list_row.set_child(Some(&overlay));
 
     // Set up hold-to-confirm on the row
-    setup_hold_to_confirm(&list_row, &list_row, &progress, move || {
-        execute_power_action(action, &command);
+    let hold = setup_hold_to_confirm(&list_row, &list_row, &progress, move || {
+        power::execute(action);
     });
+    state.holds.push(hold);
 
     list_row
 }

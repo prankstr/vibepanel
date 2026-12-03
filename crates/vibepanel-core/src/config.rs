@@ -56,6 +56,16 @@ const VALID_BAR_POSITIONS: &[&str] = &["top", "bottom", "left", "right"];
 /// Known valid values for osd.position.
 const VALID_OSD_POSITIONS: &[&str] = &["bottom", "left", "right", "top"];
 
+/// Known power actions for power.actions.
+const VALID_POWER_ACTIONS: &[&str] = &[
+    "shutdown",
+    "reboot",
+    "suspend",
+    "hibernate",
+    "lock",
+    "logout",
+];
+
 /// Known symbolic values for outline_color.
 ///
 /// Symbolic names map to existing theme tokens at CSS render time (see
@@ -140,6 +150,9 @@ pub struct Config {
 
     /// Polkit authentication agent configuration.
     pub polkit: PolkitConfig,
+
+    /// Power actions shared by quick settings and the power menu.
+    pub power: PowerConfig,
 
     /// Shared weather data configuration.
     pub weather: WeatherConfig,
@@ -402,6 +415,24 @@ impl Config {
 
         if self.osd.timeout_ms == 0 {
             errors.push("osd.timeout_ms: must be greater than 0".to_string());
+        }
+
+        if self.power.actions.is_empty() {
+            errors.push("power.actions: must contain at least one action".to_string());
+        }
+        for (i, action) in self.power.actions.iter().enumerate() {
+            if !VALID_POWER_ACTIONS.contains(&action.as_str()) {
+                errors.push(format!(
+                    "power.actions: invalid value '{}', expected one of: {}",
+                    action,
+                    VALID_POWER_ACTIONS.join(", ")
+                ));
+            } else if self.power.actions[..i].contains(action) {
+                errors.push(format!(
+                    "power.actions: '{}' is listed more than once",
+                    action
+                ));
+            }
         }
 
         if let Some(battery) = self.widgets.get_options("battery") {
@@ -737,6 +768,9 @@ impl Config {
 
         lines.push("\nPolkit:".to_string());
         lines.push(format!("  enabled: {}", self.polkit.enabled));
+
+        lines.push("\nPower:".to_string());
+        lines.push(format!("  actions: {}", self.power.actions.join(", ")));
 
         lines.join("\n")
     }
@@ -1715,6 +1749,45 @@ pub struct PolkitConfig {
     pub enabled: bool,
 }
 
+/// Power actions shared by quick settings and the power menu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PowerConfig {
+    /// Actions to show, in display order; see `VALID_POWER_ACTIONS`.
+    /// Hibernate is hidden when logind says the system can't hibernate.
+    pub actions: Vec<String>,
+    pub shutdown_command: String,
+    pub reboot_command: String,
+    pub suspend_command: String,
+    pub hibernate_command: String,
+    pub lock_command: String,
+    /// Empty means quit the compositor through its IPC.
+    pub logout_command: String,
+}
+
+impl Default for PowerConfig {
+    fn default() -> Self {
+        Self {
+            actions: [
+                "shutdown",
+                "reboot",
+                "suspend",
+                "lock",
+                "logout",
+                "hibernate",
+            ]
+            .map(String::from)
+            .to_vec(),
+            shutdown_command: "systemctl poweroff".to_string(),
+            reboot_command: "systemctl reboot".to_string(),
+            suspend_command: "systemctl suspend".to_string(),
+            hibernate_command: "systemctl hibernate".to_string(),
+            lock_command: "loginctl lock-session".to_string(),
+            logout_command: String::new(),
+        }
+    }
+}
+
 /// Audio configuration.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -2020,6 +2093,21 @@ mod tests {
                 expected: &["osd.position"],
             },
             Case {
+                name: "no power actions",
+                mutate: |c| c.power.actions.clear(),
+                expected: &["power.actions"],
+            },
+            Case {
+                name: "unknown power action",
+                mutate: |c| c.power.actions.push("sleep".to_string()),
+                expected: &["power.actions: invalid value 'sleep'"],
+            },
+            Case {
+                name: "duplicate power action",
+                mutate: |c| c.power.actions.push("lock".to_string()),
+                expected: &["power.actions: 'lock' is listed more than once"],
+            },
+            Case {
                 name: "zero osd timeout",
                 mutate: |c| c.osd.timeout_ms = 0,
                 expected: &["osd.timeout_ms"],
@@ -2102,6 +2190,11 @@ mod tests {
             ("compositor niri", "[advanced]\ncompositor = \"niri\"", None),
             ("osd top", "[osd]\nposition = \"top\"", None),
             ("osd bottom", "[osd]\nposition = \"bottom\"", None),
+            (
+                "power with hibernate",
+                "[power]\nactions = [\"lock\", \"hibernate\", \"shutdown\"]\nhibernate_command = \"loginctl hibernate\"",
+                None,
+            ),
             (
                 "gtk scheme in auto mode",
                 "[theme]\nmode = \"auto\"\nscheme = \"gtk\"",

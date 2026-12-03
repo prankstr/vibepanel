@@ -45,6 +45,7 @@ mod notifications_toast;
 mod osd;
 pub(crate) mod polkit_window;
 pub(crate) mod popover_placer;
+pub(crate) mod power_menu;
 pub(crate) mod ripple;
 mod rounded_picture;
 pub(crate) mod scale_box;
