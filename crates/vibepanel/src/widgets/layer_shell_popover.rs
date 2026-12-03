@@ -60,9 +60,9 @@ fn is_keynav_key(keyval: gdk::Key) -> bool {
     )
 }
 
-/// HJKL as arrows, plus plain Left/Right for the row-edge fallback.
+/// HJKL and the plain arrow keys, as arrows.
 pub(crate) fn nav_arrow_key(keyval: gdk::Key, state: gdk::ModifierType) -> Option<gdk::Key> {
-    // Shift is checked per key below: Shift+Left/Right stay GTK's.
+    // Shift is checked per key below: Shift+arrows stay GTK's.
     if state.intersects(ANY_MODIFIER.difference(gdk::ModifierType::SHIFT_MASK)) {
         return None;
     }
@@ -71,7 +71,9 @@ pub(crate) fn nav_arrow_key(keyval: gdk::Key, state: gdk::ModifierType) -> Optio
         gdk::Key::j => Some(gdk::Key::Down),
         gdk::Key::k => Some(gdk::Key::Up),
         gdk::Key::l => Some(gdk::Key::Right),
-        gdk::Key::Left | gdk::Key::Right if !state.contains(gdk::ModifierType::SHIFT_MASK) => {
+        gdk::Key::Left | gdk::Key::Right | gdk::Key::Up | gdk::Key::Down
+            if !state.contains(gdk::ModifierType::SHIFT_MASK) =>
+        {
             Some(keyval)
         }
         _ => None,
@@ -83,11 +85,13 @@ fn is_text_input(widget: &gtk4::Widget) -> bool {
 }
 
 /// Like GTK's window arrow binding, but at a row's edge Left/Right continue in
-/// Tab order onto the previous/next row, without Tab's wrap-around.
+/// Tab order onto the previous/next row. At the ends focus wraps: Left/Right
+/// if the surface has columns, Up/Down (within the column when possible) if it
+/// has rows.
 pub(crate) fn move_focus_for_arrow(scope: &gtk4::Widget, keyval: gdk::Key) {
-    use gtk4::DirectionType;
-    // Directional moves don't wrap, but a window or popover's own Tab
-    // handling would, so the Tab fallback runs on its child.
+    use gtk4::DirectionType as D;
+    // Tab moves run on the child: a window's or popover's own Tab handling
+    // wraps, and we need to know when an end is reached.
     let child = match scope.downcast_ref::<gtk4::Window>() {
         Some(window) => window.child(),
         None => scope
@@ -97,18 +101,76 @@ pub(crate) fn move_focus_for_arrow(scope: &gtk4::Widget, keyval: gdk::Key) {
     let Some(child) = child else {
         return;
     };
-    let (direction, fallback) = match keyval {
-        gdk::Key::Left => (DirectionType::Left, Some(DirectionType::TabBackward)),
-        gdk::Key::Right => (DirectionType::Right, Some(DirectionType::TabForward)),
-        gdk::Key::Up => (DirectionType::Up, None),
-        gdk::Key::Down => (DirectionType::Down, None),
+    // `toward` continues in Tab order past a row's edge; `back` walks to the
+    // far end in Tab order when wrapping.
+    let (direction, opposite, toward, back) = match keyval {
+        gdk::Key::Left => (D::Left, D::Right, D::TabBackward, D::TabForward),
+        gdk::Key::Right => (D::Right, D::Left, D::TabForward, D::TabBackward),
+        gdk::Key::Up => (D::Up, D::Down, D::TabBackward, D::TabForward),
+        gdk::Key::Down => (D::Down, D::Up, D::TabForward, D::TabBackward),
         _ => return,
     };
-    if !child.child_focus(direction)
-        && let Some(fallback) = fallback
-    {
-        child.child_focus(fallback);
+    if child.child_focus(direction) {
+        return;
     }
+    let horizontal = matches!(direction, D::Left | D::Right);
+    if horizontal && child.child_focus(toward) {
+        return;
+    }
+    let (columns, rows) = surface_axes(&focusable_bounds(&child));
+    let wrap = if horizontal {
+        columns
+    } else {
+        rows && walk_to_end(&child, opposite) == 0
+    };
+    if wrap {
+        walk_to_end(&child, back);
+    }
+}
+
+/// Move focus in `direction` until it can't go further (bounded); returns the steps.
+fn walk_to_end(child: &gtk4::Widget, direction: gtk4::DirectionType) -> usize {
+    (0..1000)
+        .take_while(|_| child.child_focus(direction))
+        .count()
+}
+
+/// Bounds, relative to `root`, of the focusable widgets shown under it.
+fn focusable_bounds(root: &gtk4::Widget) -> Vec<gtk4::graphene::Rect> {
+    let mut bounds = Vec::new();
+    let mut stack = vec![root.clone()];
+    while let Some(widget) = stack.pop() {
+        // Focus never enters a subtree with can_focus off.
+        if !widget.is_mapped() || !widget.can_focus() {
+            continue;
+        }
+        if widget.is_focusable()
+            && widget.is_sensitive()
+            && let Some(rect) = widget.compute_bounds(root)
+        {
+            bounds.push(rect);
+        }
+        stack.extend(std::iter::successors(widget.first_child(), |w| {
+            w.next_sibling()
+        }));
+    }
+    bounds
+}
+
+/// Whether some widgets sit side by side (columns) and some stacked (rows).
+fn surface_axes(bounds: &[gtk4::graphene::Rect]) -> (bool, bool) {
+    // Spans overlapping by under 1px count as apart (rounding, shared edges).
+    let overlap = |a0: f32, a1: f32, b0: f32, b1: f32| a0 < b1 - 1.0 && b0 < a1 - 1.0;
+    let (mut columns, mut rows) = (false, false);
+    for (i, a) in bounds.iter().enumerate() {
+        for b in &bounds[i + 1..] {
+            let same_row = overlap(a.y(), a.y() + a.height(), b.y(), b.y() + b.height());
+            let same_column = overlap(a.x(), a.x() + a.width(), b.x(), b.x() + b.width());
+            columns |= same_row && !same_column;
+            rows |= same_column && !same_row;
+        }
+    }
+    (columns, rows)
 }
 
 /// What GtkRange's own arrow keybindings do; it handles inverted and RTL.
@@ -152,10 +214,8 @@ fn handle_nav_key(
     {
         return propagation;
     }
-    let arrow = match nav_arrow_key(keyval, state) {
-        Some(arrow) => arrow,
-        None if slider.is_some() && is_plain_up_down(keyval, state) => keyval,
-        None => return Propagation::Proceed,
+    let Some(arrow) = nav_arrow_key(keyval, state) else {
+        return Propagation::Proceed;
     };
     if focus.as_ref().is_some_and(is_text_input) {
         return Propagation::Proceed;
@@ -182,10 +242,6 @@ pub(crate) const ANY_MODIFIER: gdk::ModifierType = gdk::ModifierType::SHIFT_MASK
     .union(gdk::ModifierType::ALT_MASK)
     .union(gdk::ModifierType::SUPER_MASK)
     .union(gdk::ModifierType::META_MASK);
-
-fn is_plain_up_down(keyval: gdk::Key, state: gdk::ModifierType) -> bool {
-    matches!(keyval, gdk::Key::Up | gdk::Key::Down) && !state.intersects(ANY_MODIFIER)
-}
 
 fn is_activate_key(keyval: gdk::Key) -> bool {
     matches!(
@@ -254,7 +310,7 @@ fn slider_grab_tracking(window: &ApplicationWindow) -> (glib::SignalHandlerId, G
     (focus_handler, click)
 }
 
-/// Handles HJKL, Left/Right, and Up/Down on sliders within `scope`: they
+/// Handles HJKL and the arrow keys within `scope`: they
 /// move focus, adjust a grabbed slider, or pass through to a widget that
 /// claimed them ([`claim_arrow_keys`]). Capture phase so other focused
 /// widgets never see the raw key.
@@ -2229,6 +2285,36 @@ impl Dismissible for LayerShellPopover {
 mod tests {
     use super::*;
     use gtk4::glib::translate::IntoGlib;
+
+    #[test]
+    fn surface_axes_cases() {
+        type Case = (&'static str, &'static [(f32, f32, f32, f32)], (bool, bool));
+        let cases: [Case; 3] = [
+            (
+                "one row",
+                &[(0., 0., 9., 9.), (10., 0., 9., 9.)],
+                (true, false),
+            ),
+            // Touching edges count as apart.
+            (
+                "one column",
+                &[(0., 0., 9., 4.), (0., 4., 9., 4.)],
+                (false, true),
+            ),
+            (
+                "wide row under two",
+                &[(0., 0., 4., 4.), (5., 0., 4., 4.), (0., 5., 9., 4.)],
+                (true, true),
+            ),
+        ];
+        for (name, rects, expected) in cases {
+            let rects: Vec<_> = rects
+                .iter()
+                .map(|&(x, y, w, h)| gtk4::graphene::Rect::new(x, y, w, h))
+                .collect();
+            assert_eq!(surface_axes(&rects), expected, "{name}");
+        }
+    }
 
     #[test]
     fn height_cap_leaves_the_far_edge_gap_and_never_exceeds_screen() {
