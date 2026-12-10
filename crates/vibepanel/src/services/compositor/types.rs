@@ -224,8 +224,8 @@ pub struct Window {
     /// window on a shown Hyprland special workspace. Compositors without a
     /// scratchpad concept always report `false`.
     pub is_scratchpad: bool,
-    /// Whether this window is minimized. Only reported by the
-    /// wlr-foreign-toplevel window list.
+    /// Whether this window is minimized. Reported by Umbriel and
+    /// wlr-foreign-toplevel.
     pub is_minimized: bool,
 }
 
@@ -416,6 +416,11 @@ pub trait CompositorBackend: Send + Sync {
     /// Requests the compositor to focus the specified window.
     fn focus_window(&self, _window_id: u64) {
         // Default no-op
+    }
+
+    /// Taskbar clicks may minimize the active window on supporting backends.
+    fn activate_or_minimize(&self, window_id: u64) {
+        self.focus_window(window_id);
     }
 }
 

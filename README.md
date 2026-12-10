@@ -25,7 +25,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-VibePanel is a batteries-included Wayland panel built with Rust and GTK4. It combines a configurable bar, notifications, quick settings and OSD, while leaving the rest of the desktop like launchers, lock screens, wallpaper and idle management to your preferred tools. It runs on [Hyprland](https://github.com/hyprwm/Hyprland), [Niri](https://github.com/niri-wm/niri), [Sway](https://github.com/swaywm/sway), [MangoWC](https://github.com/mangowm/mango), [Miracle WM](https://github.com/miracle-wm-org/miracle-wm), [Scroll](https://github.com/dawsers/scroll) and most other Wayland compositors.
+VibePanel is a batteries-included Wayland panel built with Rust and GTK4. It combines a configurable bar, notifications, quick settings and OSD, while leaving the rest of the desktop like launchers, lock screens, wallpaper and idle management to your preferred tools. It runs on [Hyprland](https://github.com/hyprwm/Hyprland), [Niri](https://github.com/niri-wm/niri), [Sway](https://github.com/swaywm/sway), [MangoWC](https://github.com/mangowm/mango), [Miracle WM](https://github.com/miracle-wm-org/miracle-wm), [Scroll](https://github.com/dawsers/scroll), [Umbriel](https://github.com/noctalia-dev/umbriel) and most other Wayland compositors.
 
 ## What you get
 
@@ -152,6 +152,9 @@ exec vibepanel
 
 // Niri (config.kdl)
 spawn-at-startup "vibepanel"
+
+# Umbriel (config.toml, under [general])
+autostart = ["vibepanel"]
 ```
 
 See the [Installation wiki](https://github.com/prankstr/vibepanel/wiki/Installation) for optional dependencies.

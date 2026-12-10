@@ -109,11 +109,16 @@ impl OutputWindows {
 
 pub type Snapshot = HashMap<String, OutputWindows>;
 
+/// Reads a scene from state a backend already keeps up to date.
+pub type SceneReader = Arc<dyn Fn() -> Option<Snapshot> + Send + Sync>;
+
 pub enum VisibilityReader {
     Mango(String),
     Niri(String),
     Hyprland(String),
     Sway(String),
+    /// Umbriel's event snapshots carry all the geometry, so no queries.
+    Umbriel(SceneReader),
 }
 
 impl VisibilityReader {
@@ -143,6 +148,7 @@ impl VisibilityReader {
                 &query(path, b"", Some(1), false)?,
                 &query(path, b"", Some(4), false)?,
             ),
+            Self::Umbriel(scene) => scene(),
         }
     }
 }
@@ -275,7 +281,7 @@ impl VisibilityReader {
         let Some(snapshot) = snapshot else {
             return Some(Duration::from_secs(1));
         };
-        if !matches!(self, Self::Niri(_))
+        if !matches!(self, Self::Niri(_) | Self::Umbriel(_))
             && snapshot.values().any(|output| !output.floating.is_empty())
         {
             // Sway/Hyprland lack continuous resize events; Mango watch delivery
@@ -535,6 +541,60 @@ fn niri_scene(workspaces: &Value, windows: &Value, overview: bool) -> Option<Sna
             output.add(window["is_floating"].as_bool(), geometry);
         }
         scene.insert(name.to_string(), output);
+    }
+    Some(scene)
+}
+
+/// Umbriel reports each window's visibility and global geometry directly;
+/// `visible` already covers pinned, shown scratchpad, minimized and hidden
+/// windows. Its overview covers every output, as Niri's does.
+pub(super) fn umbriel_scene(outputs: &Value, windows: &Value, overview: bool) -> Option<Snapshot> {
+    let outputs = outputs.as_array()?;
+    let windows = windows.as_array()?;
+    let mut scene = Snapshot::new();
+    let mut rects = HashMap::new();
+    for output in outputs.iter().filter(|output| flag(output, "enabled")) {
+        let name = output["name"].as_str()?;
+        let position = &output["position"];
+        let origin = position["x"].as_f64().zip(position["y"].as_f64());
+        if let Some((x, y)) = origin
+            && let Some(rect) = Rect::new(
+                x,
+                y,
+                output["logical_size"]["width"].as_f64().unwrap_or(0.0),
+                output["logical_size"]["height"].as_f64().unwrap_or(0.0),
+            )
+        {
+            rects.insert(name.to_string(), rect);
+        }
+        let mut state = OutputWindows::default();
+        if !overview {
+            for window in windows
+                .iter()
+                .filter(|w| w["output"].as_str() == Some(name) && flag(w, "visible"))
+            {
+                let geometry = window["x"]
+                    .as_f64()
+                    .zip(window["y"].as_f64())
+                    .zip(window["w"].as_f64().zip(window["h"].as_f64()))
+                    .and_then(|((x, y), (w, h))| Rect::new(x, y, w, h))
+                    .zip(origin)
+                    .map(|(r, (x, y))| r.translated(-x, -y));
+                let floating = if flag(window, "fullscreen")
+                    || flag(window, "maximized")
+                    || flag(window, "maximized_to_edges")
+                {
+                    Some(false)
+                } else {
+                    window["floating"].as_bool()
+                };
+                state.add(floating, geometry);
+            }
+        }
+        scene.insert(name.to_string(), state);
+    }
+    if !overview {
+        project_floating(&mut scene, &rects);
     }
     Some(scene)
 }
@@ -821,6 +881,8 @@ mod tests {
             VisibilityReader::Niri(String::new()).fallback_interval(Some(&scene)),
             None
         );
+        let events_only = VisibilityReader::Umbriel(Arc::new(|| None));
+        assert_eq!(events_only.fallback_interval(Some(&scene)), None);
         assert_eq!(reader.fallback_interval(None), Some(Duration::from_secs(1)));
     }
 
@@ -883,6 +945,52 @@ mod tests {
                 "{output}"
             );
         }
+    }
+
+    #[test]
+    fn umbriel_uses_visible_windows_with_output_relative_geometry() {
+        let outputs = json!([
+            {"name":"A","enabled":true,"position":{"x":0,"y":0},
+             "logical_size":{"width":1000,"height":800}},
+            {"name":"B","enabled":true,"position":{"x":1000,"y":200},
+             "logical_size":{"width":1000,"height":800}},
+            {"name":"C","enabled":false,"position":{"x":0,"y":0},
+             "logical_size":{"width":0,"height":0}}
+        ]);
+        let floater = json!({"output":"B","visible":true,"floating":true,
+            "x":1450,"y":200,"w":100,"h":100});
+        let scene = umbriel_scene(&outputs, &json!([floater]), false).unwrap();
+        assert!(!scene.contains_key("C"));
+        assert!(!scene["A"].tiled && !scene["B"].tiled);
+        assert_eq!(
+            scene["B"].floating,
+            vec![Rect::new(450.0, 0.0, 100.0, 100.0).unwrap()]
+        );
+        assert_eq!(scene["B"].decision(&[bar()]), HideDecision::Hide);
+        // Off by 100 px vertically: the output's y position matters.
+        let mut lower = floater.clone();
+        lower["y"] = json!(300);
+        let scene = umbriel_scene(&outputs, &json!([lower]), false).unwrap();
+        assert_eq!(scene["B"].decision(&[bar()]), HideDecision::Show);
+
+        let mut fullscreen = floater.clone();
+        fullscreen["fullscreen"] = json!(true);
+        let tiled = json!({"output":"A","visible":true,"floating":false,"x":0,"y":0,"w":10,"h":10});
+        let scene = umbriel_scene(&outputs, &json!([fullscreen, tiled]), false).unwrap();
+        assert!(scene["A"].tiled && scene["B"].tiled);
+
+        // Hidden (other workspace, hidden scratchpad) and minimized windows
+        // report visible = false.
+        let mut hidden = tiled.clone();
+        hidden["visible"] = json!(false);
+        hidden["minimized"] = json!(true);
+        let scene = umbriel_scene(&outputs, &json!([hidden]), false).unwrap();
+        assert_eq!(scene["A"].decision(&[bar()]), HideDecision::Show);
+
+        let scene = umbriel_scene(&outputs, &json!([tiled, floater]), true).unwrap();
+        assert_eq!(scene["A"], OutputWindows::default());
+        assert_eq!(scene["B"], OutputWindows::default());
+        assert!(umbriel_scene(&Value::Null, &json!([]), false).is_none());
     }
 
     #[test]

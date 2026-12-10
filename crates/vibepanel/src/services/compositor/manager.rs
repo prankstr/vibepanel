@@ -485,25 +485,14 @@ impl CompositorManager {
     /// Minimize the focused window, or focus it otherwise (`focus_window`
     /// restores a minimized one). Without minimize support this only focuses.
     pub fn activate_or_minimize(&self, window_id: u64) {
-        let minimize = self.supports_minimize()
-            && self.listed_window(window_id, |w| w.is_focused && !w.is_minimized);
-        if minimize {
-            self.minimize_window(window_id);
-        } else {
-            self.focus_window(window_id);
-        }
-    }
-
-    /// Whether minimize requests can be sent (only via foreign-toplevel).
-    /// Compositors may ignore them.
-    fn supports_minimize(&self) -> bool {
-        self.toplevel_list()
-    }
-
-    /// Minimize a window. `focus_window` restores it.
-    fn minimize_window(&self, window_id: u64) {
         if let Some(client) = self.list_client() {
-            client.minimize(window_id);
+            if self.listed_window(window_id, |w| w.is_focused && !w.is_minimized) {
+                client.minimize(window_id);
+            } else {
+                self.focus_window(window_id);
+            }
+        } else if let Some(ref backend) = *self.backend.borrow() {
+            backend.activate_or_minimize(window_id);
         }
     }
 

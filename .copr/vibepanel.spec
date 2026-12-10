@@ -29,7 +29,7 @@ Recommends:     power-profiles-daemon
 
 %description
 A GTK4 panel for Wayland with integrated notifications, OSD, and quick settings.
-Supports Hyprland, Niri, Sway, MangoWC, Miracle WM, Scroll and other layer-shell compositors.
+Supports Hyprland, Niri, Sway, MangoWC, Miracle WM, Scroll, Umbriel and other layer-shell compositors.
 
 %prep
 %autosetup
