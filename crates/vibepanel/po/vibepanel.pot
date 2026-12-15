@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibepanel VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-04 14:12+0000\n"
+"POT-Creation-Date: 2026-12-15 10:35+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -71,6 +71,54 @@ msgstr ""
 
 #: ../src/services/compositor/mango_layouts.rs
 msgid "Vertical Fair"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Shut Down"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Reboot"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Suspend"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Hibernate"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Lock"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Log Out"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Hold to shut down"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Hold to reboot"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Hold to suspend"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Hold to hibernate"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Hold to lock"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Hold to log out"
 msgstr ""
 
 #: ../src/services/updates.rs ../src/services/updates.rs ../src/services/updates.rs ../src/services/updates.rs
@@ -579,6 +627,10 @@ msgstr ""
 msgid "Authenticating as {user}"
 msgstr ""
 
+#: ../src/widgets/power_menu.rs
+msgid "Power Menu"
+msgstr ""
+
 #: ../src/widgets/system_popover.rs
 msgid "{n} core"
 msgid_plural "{n} cores"
@@ -1040,15 +1092,11 @@ msgstr ""
 msgid "Saved"
 msgstr ""
 
-#: ../src/widgets/quick_settings/bluetooth_card.rs ../src/widgets/quick_settings/bluetooth_card.rs
-msgid "Pair"
-msgstr ""
-
-#: ../src/widgets/quick_settings/bluetooth_card.rs ../src/widgets/quick_settings/network_card.rs ../src/widgets/quick_settings/network_card.rs ../src/widgets/quick_settings/network_card.rs ../src/widgets/quick_settings/vpn_card.rs
+#: ../src/widgets/quick_settings/bluetooth_card.rs ../src/widgets/quick_settings/network_card.rs
 msgid "Disconnect"
 msgstr ""
 
-#: ../src/widgets/quick_settings/bluetooth_card.rs ../src/widgets/quick_settings/network_card.rs ../src/widgets/quick_settings/network_card.rs ../src/widgets/quick_settings/network_card.rs ../src/widgets/quick_settings/network_card.rs ../src/widgets/quick_settings/network_card.rs ../src/widgets/quick_settings/vpn_card.rs ../src/widgets/quick_settings/vpn_card.rs
+#: ../src/widgets/quick_settings/bluetooth_card.rs ../src/widgets/quick_settings/network_card.rs ../src/widgets/quick_settings/network_card.rs ../src/widgets/quick_settings/vpn_card.rs
 msgid "Connect"
 msgstr ""
 
@@ -1074,6 +1122,10 @@ msgstr ""
 
 #: ../src/widgets/quick_settings/bluetooth_card.rs
 msgid "Confirm"
+msgstr ""
+
+#: ../src/widgets/quick_settings/bluetooth_card.rs
+msgid "Pair"
 msgstr ""
 
 #: ../src/widgets/quick_settings/bluetooth_card.rs ../src/widgets/quick_settings/bluetooth_card.rs ../src/widgets/quick_settings/window.rs ../src/widgets/quick_settings/window.rs ../src/widgets/quick_settings/window.rs
@@ -1212,31 +1264,7 @@ msgid "Enter password for {ssid}"
 msgstr ""
 
 #: ../src/widgets/quick_settings/power_card.rs
-msgid "Shut Down"
-msgstr ""
-
-#: ../src/widgets/quick_settings/power_card.rs
-msgid "Reboot"
-msgstr ""
-
-#: ../src/widgets/quick_settings/power_card.rs
-msgid "Suspend"
-msgstr ""
-
-#: ../src/widgets/quick_settings/power_card.rs
-msgid "Lock"
-msgstr ""
-
-#: ../src/widgets/quick_settings/power_card.rs
-msgid "Log Out"
-msgstr ""
-
-#: ../src/widgets/quick_settings/power_card.rs
 msgid "Power"
-msgstr ""
-
-#: ../src/widgets/quick_settings/power_card.rs ../src/widgets/quick_settings/window.rs ../src/widgets/quick_settings/window.rs
-msgid "Hold to shut down"
 msgstr ""
 
 #: ../src/widgets/quick_settings/updates_card.rs
@@ -1308,10 +1336,6 @@ msgstr ""
 
 #: ../src/widgets/quick_settings/wifi_qr_window.rs
 msgid "Hide password"
-msgstr ""
-
-#: ../src/widgets/quick_settings/window.rs
-msgid "Hold to confirm"
 msgstr ""
 
 #: ../src/widgets/quick_settings/window.rs

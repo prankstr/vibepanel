@@ -1104,6 +1104,27 @@ pub mod polkit {
     pub const ACTIONS: &str = "polkit-popover-actions";
 }
 
+/// Power menu classes.
+pub mod power_menu {
+    /// Power menu card (`.power-menu`).
+    pub const CARD: &str = "power-menu";
+
+    /// Tinted click catcher behind the menu (`.power-menu-backdrop`).
+    pub const BACKDROP: &str = "power-menu-backdrop";
+
+    /// One action tile (`.power-menu-tile`).
+    pub const TILE: &str = "power-menu-tile";
+
+    /// Tile icon (`.power-menu-tile-icon`).
+    pub const TILE_ICON: &str = "power-menu-tile-icon";
+
+    /// Tile label (`.power-menu-tile-label`).
+    pub const TILE_LABEL: &str = "power-menu-tile-label";
+
+    /// Quick key number in a tile's corner (`.power-menu-tile-key`).
+    pub const TILE_KEY: &str = "power-menu-tile-key";
+}
+
 /// Battery popover classes.
 pub mod battery {
     /// Battery popover container (`.battery-popover`).

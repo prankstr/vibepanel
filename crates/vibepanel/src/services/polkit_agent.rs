@@ -133,6 +133,10 @@ impl PolkitAgent {
         INSTANCE.with(|s| s.clone())
     }
 
+    pub fn is_active(&self) -> bool {
+        self.active.borrow().is_some()
+    }
+
     pub fn set_view_handler(&self, handler: impl Fn(Option<&AuthView>) + 'static) {
         *self.on_view.borrow_mut() = Some(Rc::new(handler));
     }
@@ -370,7 +374,7 @@ impl PolkitAgent {
     }
 
     fn start_next(&self) {
-        if self.active.borrow().is_some() {
+        if self.is_active() {
             return;
         }
         let Some(request) = self.queue.borrow_mut().pop_front() else {

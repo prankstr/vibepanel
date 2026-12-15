@@ -27,6 +27,7 @@ use crate::services::callbacks::CallbackId;
 use crate::services::config_manager::ConfigManager;
 use crate::services::idle_inhibitor::IdleInhibitorService;
 use crate::services::network::NetworkService;
+use crate::services::power::{self, PowerAction};
 use crate::services::surfaces::SurfaceStyleManager;
 use crate::services::updates::UpdatesService;
 use crate::services::vpn::VpnService;
@@ -43,7 +44,7 @@ use crate::widgets::popover_placer::PopoverPlacer;
 use super::audio_card::{
     self, AudioCardState, build_audio_details, build_audio_hint_label, build_audio_row,
 };
-use super::bar_widget::{PowerCommandsConfig, QuickSettingsCardsConfig, QuickSettingsConfig};
+use super::bar_widget::{QuickSettingsCardsConfig, QuickSettingsConfig};
 use super::bluetooth_card::{self, BluetoothCardState, bt_icon_name, build_bluetooth_details};
 use super::brightness_card::{self, BrightnessCardState, build_brightness_row};
 use super::components::{TOGGLE_ICON_CLASSES, ToggleCard};
@@ -118,7 +119,6 @@ struct ToggleCardInfo {
     revealer: Option<Revealer>,
     expander_button: Option<Button>,
     expandable: Option<Rc<dyn ExpandableCard>>,
-    on_toggle: Option<Rc<dyn Fn(bool)>>,
     expander_handler: RefCell<Option<glib::SignalHandlerId>>,
 }
 
@@ -154,12 +154,7 @@ fn rebuild_card_rows(grid: &GtkBox, cards: &[ToggleCardInfo]) {
             row.append(&card.card);
             if let (Some(button), Some(expandable)) = (&card.expander_button, &card.expandable) {
                 accordion.register_dyn(Rc::clone(expandable));
-                let handler = AccordionManager::setup_expander_with_callback(
-                    &accordion,
-                    expandable,
-                    button,
-                    card.on_toggle.clone(),
-                );
+                let handler = AccordionManager::setup_expander(&accordion, expandable, button);
                 card.expander_handler.replace(Some(handler));
             }
         }
@@ -210,8 +205,10 @@ pub struct QuickSettingsWindow {
     /// re-open the panel instead of being silently swallowed.
     logically_open: Cell<bool>,
     cards_config: QuickSettingsCardsConfig,
+    /// Power actions the power card was built with, to rebuild if they change
+    /// (e.g. logind's hibernate answer arriving after the first open).
+    power_actions: RefCell<Vec<PowerAction>>,
     toggle_cards: RefCell<Vec<ToggleCardInfo>>,
-    power_commands: PowerCommandsConfig,
     audio_scroll_percentage: i32,
     remember_expanded_state: bool,
     scroll_container: ScrolledWindow,
@@ -293,8 +290,8 @@ impl QuickSettingsWindow {
             cached_width: Cell::new(0),
             logically_open: Cell::new(false),
             cards_config: config.cards,
+            power_actions: RefCell::new(Vec::new()),
             toggle_cards: RefCell::new(Vec::new()),
-            power_commands: config.power_commands,
             audio_scroll_percentage: config.audio_scroll_percentage,
             remember_expanded_state: config.remember_expanded_state,
             scroll_container,
@@ -520,7 +517,6 @@ impl QuickSettingsWindow {
                 revealer: Some(revealer),
                 expander_button,
                 expandable: Some(Rc::clone(&qs.network) as Rc<dyn ExpandableCard>),
-                on_toggle: None,
             });
         }
         if cfg.bluetooth {
@@ -531,7 +527,6 @@ impl QuickSettingsWindow {
                 revealer: Some(revealer),
                 expander_button,
                 expandable: Some(Rc::clone(&qs.bluetooth) as Rc<dyn ExpandableCard>),
-                on_toggle: None,
             });
         }
         // Always build the card; availability controls visibility, so a popover
@@ -544,7 +539,6 @@ impl QuickSettingsWindow {
                 revealer: Some(revealer),
                 expander_button,
                 expandable: Some(Rc::clone(&qs.vpn) as Rc<dyn ExpandableCard>),
-                on_toggle: None,
             });
         }
         if cfg.idle_inhibitor {
@@ -555,7 +549,6 @@ impl QuickSettingsWindow {
                 revealer: None,
                 expander_button: None,
                 expandable: None,
-                on_toggle: None,
             });
         }
         if cfg.updates {
@@ -566,35 +559,24 @@ impl QuickSettingsWindow {
                 revealer: Some(revealer),
                 expander_button,
                 expandable: Some(Rc::clone(&qs.updates) as Rc<dyn ExpandableCard>),
-                on_toggle: None,
             });
         }
         // Power card (always last in the grid)
-        if cfg.power {
-            let (card, revealer, state, expander_button) =
-                power_card::build_power_card_expander(qs.power_commands.clone());
+        let actions = power::actions(&ConfigManager::global().config_snapshot().power);
+        *qs.power_actions.borrow_mut() = actions.clone();
+        if cfg.power
+            && let Some((card, revealer, state, expander_button)) =
+                power_card::build_power_card_expander(&actions)
+        {
             // Store the power card state on the QS window for reset_ui_state()
             *qs.power.borrow_mut() = Some(Rc::clone(&state));
 
-            // Power card needs custom subtitle behavior on expand/collapse.
-            // Capture state and borrow inside callback to handle cases where
-            // subtitle might be set after callback creation.
-            let state_clone = Rc::clone(&state);
             toggle_cards.push(ToggleCardInfo {
                 expander_handler: RefCell::new(None),
                 card,
                 revealer: Some(revealer),
                 expander_button,
                 expandable: Some(state as Rc<dyn ExpandableCard>),
-                on_toggle: Some(Rc::new(move |expanding| {
-                    if let Some(ref subtitle) = *state_clone.base.subtitle.borrow() {
-                        subtitle.set_label(&if expanding {
-                            tr!("Hold to confirm")
-                        } else {
-                            tr!("Hold to shut down")
-                        });
-                    }
-                })),
             });
         }
 
@@ -641,7 +623,7 @@ impl QuickSettingsWindow {
     /// Build the network card and its revealer.
     ///
     /// Returns `(card, revealer, expander_button)` - caller is responsible for
-    /// accordion registration via `AccordionManager::setup_expander_with_callback`.
+    /// accordion registration via `AccordionManager::setup_expander`.
     fn build_network_card(qs: &Rc<Self>) -> (gtk4::Widget, Revealer, Option<Button>) {
         let network_service = NetworkService::global();
         let snapshot = network_service.snapshot();
@@ -766,7 +748,7 @@ impl QuickSettingsWindow {
     /// Build the Bluetooth card and its revealer.
     ///
     /// Returns `(card, revealer, expander_button)` - caller is responsible for
-    /// accordion registration via `AccordionManager::setup_expander_with_callback`.
+    /// accordion registration via `AccordionManager::setup_expander`.
     fn build_bluetooth_card(qs: &Rc<Self>) -> (gtk4::Widget, Revealer, Option<Button>) {
         let bt_service = BluetoothService::global();
         let bt_snapshot = bt_service.snapshot();
@@ -853,7 +835,7 @@ impl QuickSettingsWindow {
     /// Build the VPN card and its revealer.
     ///
     /// Returns `(card, revealer, expander_button)` - caller is responsible for
-    /// accordion registration via `AccordionManager::setup_expander_with_callback`.
+    /// accordion registration via `AccordionManager::setup_expander`.
     fn build_vpn_card(qs: &Rc<Self>) -> (gtk4::Widget, Revealer, Option<Button>) {
         let vpn_service = VpnService::global();
         let vpn_snapshot = vpn_service.snapshot();
@@ -1305,9 +1287,6 @@ impl QuickSettingsWindow {
 
         if let Some(ref power_state) = *self.power.borrow() {
             collapse(&power_state.base);
-            if let Some(ref subtitle) = *power_state.base.subtitle.borrow() {
-                subtitle.set_label(&tr!("Hold to shut down"));
-            }
         }
 
         if let Some(revealer) = self.audio.revealer.borrow().as_ref() {
@@ -1477,6 +1456,11 @@ impl QuickSettingsWindow {
             return;
         }
 
+        // The controls stay mapped during the close animation.
+        if let Some(power) = self.power.borrow().as_ref() {
+            power.cancel_holds();
+        }
+
         // Mark as logically closed immediately so toggle_at() can re-open
         // during the close animation instead of swallowing the click.
         if self.logically_open.replace(false) {
@@ -1546,6 +1530,16 @@ impl QuickSettingsWindow {
         tracing::debug!("QuickSettings: Restoring keyboard mode to {:?}", mode);
         self.window.set_keyboard_mode(mode);
         // Note: Don't touch click-catcher - it must always be KeyboardMode::None
+    }
+}
+
+impl QuickSettingsWindow {
+    /// Whether the power card was built with actions that are no longer the
+    /// available ones.
+    fn power_actions_stale(&self) -> bool {
+        self.cards_config.power
+            && *self.power_actions.borrow()
+                != power::actions(&ConfigManager::global().config_snapshot().power)
     }
 }
 
@@ -1690,7 +1684,18 @@ impl QuickSettingsWindowHandle {
         // Dismiss any other active popup before opening QS
         PopoverTracker::global().dismiss_active();
 
-        // Lazy-create: build window on first open, re-use on subsequent opens
+        // Lazy-create: build window on first open, re-use on subsequent opens,
+        // unless the power card's actions changed since it was built.
+        let stale = self
+            .window
+            .borrow()
+            .as_ref()
+            .is_some_and(|qs| qs.power_actions_stale());
+        if stale {
+            // Drop outside the borrow; teardown closes the old window.
+            let old = self.window.borrow_mut().take();
+            drop(old);
+        }
         let needs_create = self.window.borrow().is_none();
         if needs_create {
             let qs = QuickSettingsWindow::new(&self.app, self.config.clone());

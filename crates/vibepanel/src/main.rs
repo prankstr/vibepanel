@@ -114,6 +114,11 @@ enum Command {
         #[command(subcommand)]
         action: NotificationsAction,
     },
+    /// Open the power menu (toggles when no action is given)
+    PowerMenu {
+        #[command(subcommand)]
+        action: Option<PowerMenuAction>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -196,6 +201,16 @@ enum BarAction {
     /// Hide bars; automatic bars return when hovered or when windows change
     Hide,
     /// Show all bars if any is hidden; otherwise hide them
+    Toggle,
+}
+
+#[derive(Subcommand, Debug, PartialEq, Eq)]
+enum PowerMenuAction {
+    /// Show the power menu
+    Show,
+    /// Hide the power menu
+    Hide,
+    /// Show the power menu if hidden, otherwise hide it
     Toggle,
 }
 
@@ -316,6 +331,7 @@ fn handle_command(command: Command, config_path: Option<&Path>) -> ExitCode {
         Command::Bar { action } => handle_bar_command(action),
         Command::Popover { action } => handle_popover_command(action),
         Command::Notifications { action } => handle_notifications_command(action),
+        Command::PowerMenu { action } => handle_power_menu_command(action),
     }
 }
 
@@ -614,6 +630,28 @@ fn handle_popover_command(action: PopoverAction) -> ExitCode {
     }
 }
 
+/// Handle power menu subcommands (show/hide/toggle) via IPC.
+fn handle_power_menu_command(action: Option<PowerMenuAction>) -> ExitCode {
+    use crate::services::ipc::{IpcMessage, PowerMenuIpcAction, send_ipc_message};
+
+    let ipc_action = match action.unwrap_or(PowerMenuAction::Toggle) {
+        PowerMenuAction::Show => PowerMenuIpcAction::Show,
+        PowerMenuAction::Hide => PowerMenuIpcAction::Hide,
+        PowerMenuAction::Toggle => PowerMenuIpcAction::Toggle,
+    };
+    let msg = IpcMessage::PowerMenu { action: ipc_action };
+    match send_ipc_message(&msg) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!(
+                "Error: could not reach vibepanel IPC socket (is the panel running?): {}",
+                e
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Handle notification subcommands via the active notification daemon.
 fn handle_notifications_command(action: NotificationsAction) -> ExitCode {
     match action {
@@ -886,6 +924,17 @@ fn init_surfaces(app: &Application, config: &Config) {
                         BarIpcAction::Toggle => manager.ipc_toggle(),
                     }
                 }
+                IpcMessage::PowerMenu { action } => {
+                    use crate::services::ipc::PowerMenuIpcAction;
+                    let Some(menu) = widgets::power_menu::PowerMenu::global() else {
+                        return;
+                    };
+                    match action {
+                        PowerMenuIpcAction::Show => menu.show(),
+                        PowerMenuIpcAction::Hide => menu.hide(),
+                        PowerMenuIpcAction::Toggle => menu.toggle(),
+                    }
+                }
                 IpcMessage::Popover { action } => {
                     use crate::popover_registry::{self as registry, DispatchAction};
                     use crate::services::ipc::PopoverIpcAction;
@@ -921,6 +970,8 @@ fn init_surfaces(app: &Application, config: &Config) {
         .configure(config.battery_alert_config());
     debug!("Battery alert controller initialized");
 
+    services::power::probe_hibernate();
+    widgets::power_menu::PowerMenu::install(app);
     widgets::polkit_window::install(app);
     crate::services::polkit_agent::PolkitAgent::global().set_enabled(config.polkit.enabled);
 }
@@ -943,5 +994,20 @@ mod cli_tests {
                 action: NotificationsAction::Unread
             })
         ));
+
+        // Bound to a key; a bare `power-menu` toggles.
+        for (argv, expected) in [
+            (&["vibepanel", "power-menu"][..], None),
+            (
+                &["vibepanel", "power-menu", "show"][..],
+                Some(PowerMenuAction::Show),
+            ),
+        ] {
+            let args = Args::try_parse_from(argv).expect("power-menu should parse");
+            match args.command {
+                Some(Command::PowerMenu { action }) => assert_eq!(action, expected, "{argv:?}"),
+                other => panic!("{argv:?}: parsed as {other:?}"),
+            }
+        }
     }
 }

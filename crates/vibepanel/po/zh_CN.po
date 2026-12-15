@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibepanel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-04 14:12+0000\n"
+"POT-Creation-Date: 2026-12-15 10:35+0000\n"
 "PO-Revision-Date: 2026-10-15 14:18+0800\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -73,6 +73,54 @@ msgstr "均分"
 #: ../src/services/compositor/mango_layouts.rs
 msgid "Vertical Fair"
 msgstr "垂直均分"
+
+#: ../src/services/power.rs
+msgid "Shut Down"
+msgstr "关机"
+
+#: ../src/services/power.rs
+msgid "Reboot"
+msgstr "重启"
+
+#: ../src/services/power.rs
+msgid "Suspend"
+msgstr "挂起"
+
+#: ../src/services/power.rs
+msgid "Hibernate"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Lock"
+msgstr "锁定"
+
+#: ../src/services/power.rs
+msgid "Log Out"
+msgstr "注销"
+
+#: ../src/services/power.rs
+msgid "Hold to shut down"
+msgstr "长按关机"
+
+#: ../src/services/power.rs
+msgid "Hold to reboot"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Hold to suspend"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Hold to hibernate"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Hold to lock"
+msgstr ""
+
+#: ../src/services/power.rs
+msgid "Hold to log out"
+msgstr ""
 
 #: ../src/services/updates.rs
 msgid "Checking {source}..."
@@ -608,6 +656,10 @@ msgstr "认证"
 msgid "Authenticating as {user}"
 msgstr "正在以 {user} 身份认证"
 
+#: ../src/widgets/power_menu.rs
+msgid "Power Menu"
+msgstr ""
+
 #: ../src/widgets/system_popover.rs
 msgid "{n} core"
 msgid_plural "{n} cores"
@@ -1099,12 +1151,7 @@ msgid "Saved"
 msgstr "已保存"
 
 #: ../src/widgets/quick_settings/bluetooth_card.rs
-msgid "Pair"
-msgstr "配对"
-
-#: ../src/widgets/quick_settings/bluetooth_card.rs
 #: ../src/widgets/quick_settings/network_card.rs
-#: ../src/widgets/quick_settings/vpn_card.rs
 msgid "Disconnect"
 msgstr "断开连接"
 
@@ -1138,6 +1185,10 @@ msgstr "在 {device} 上输入代码"
 #: ../src/widgets/quick_settings/bluetooth_card.rs
 msgid "Confirm"
 msgstr "确认"
+
+#: ../src/widgets/quick_settings/bluetooth_card.rs
+msgid "Pair"
+msgstr "配对"
 
 #: ../src/widgets/quick_settings/bluetooth_card.rs
 #: ../src/widgets/quick_settings/window.rs
@@ -1283,33 +1334,8 @@ msgid "Enter password for {ssid}"
 msgstr "输入 {ssid} 的密码"
 
 #: ../src/widgets/quick_settings/power_card.rs
-msgid "Shut Down"
-msgstr "关机"
-
-#: ../src/widgets/quick_settings/power_card.rs
-msgid "Reboot"
-msgstr "重启"
-
-#: ../src/widgets/quick_settings/power_card.rs
-msgid "Suspend"
-msgstr "挂起"
-
-#: ../src/widgets/quick_settings/power_card.rs
-msgid "Lock"
-msgstr "锁定"
-
-#: ../src/widgets/quick_settings/power_card.rs
-msgid "Log Out"
-msgstr "注销"
-
-#: ../src/widgets/quick_settings/power_card.rs
 msgid "Power"
 msgstr "电源"
-
-#: ../src/widgets/quick_settings/power_card.rs
-#: ../src/widgets/quick_settings/window.rs
-msgid "Hold to shut down"
-msgstr "长按关机"
 
 #: ../src/widgets/quick_settings/updates_card.rs
 msgid "Updates"
@@ -1385,12 +1411,8 @@ msgid "Hide password"
 msgstr "隐藏密码"
 
 #: ../src/widgets/quick_settings/window.rs
-msgid "Hold to confirm"
-msgstr "长按确认"
-
-#: ../src/widgets/quick_settings/window.rs
 msgid "Idle Inhibitor"
 msgstr "空闲抑制"
 
-#~ msgid "Hold to open"
-#~ msgstr "长按打开"
+#~ msgid "Hold to confirm"
+#~ msgstr "长按确认"

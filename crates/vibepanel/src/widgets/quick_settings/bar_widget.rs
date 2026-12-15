@@ -32,29 +32,6 @@ use crate::widgets::base::trigger_ripple_from_gesture;
 use crate::widgets::warn_unknown_options;
 use vibepanel_core::config::WidgetEntry;
 
-/// Configurable shell commands used by the Quick Settings power card.
-#[derive(Debug, Clone)]
-pub struct PowerCommandsConfig {
-    pub shutdown: String,
-    pub reboot: String,
-    pub suspend: String,
-    pub lock: String,
-    /// Empty means use the compositor-aware logout implementation.
-    pub logout: String,
-}
-
-impl Default for PowerCommandsConfig {
-    fn default() -> Self {
-        Self {
-            shutdown: "systemctl poweroff".to_string(),
-            reboot: "systemctl reboot".to_string(),
-            suspend: "systemctl suspend".to_string(),
-            lock: "loginctl lock-session".to_string(),
-            logout: String::new(),
-        }
-    }
-}
-
 /// Configuration for which cards are shown in Quick Settings.
 ///
 /// These options are set in the `[widgets.quick_settings]` TOML section
@@ -117,8 +94,6 @@ pub struct QuickSettingsConfig {
     pub audio_scroll_percentage: i32,
     /// Whether expanded card state is preserved when the panel closes.
     pub remember_expanded_state: bool,
-    /// Shell commands used by the power card.
-    pub power_commands: PowerCommandsConfig,
 }
 
 impl WidgetConfig for QuickSettingsConfig {
@@ -142,6 +117,8 @@ impl WidgetConfig for QuickSettingsConfig {
             "lock_command",
             "logout_command",
         ];
+        // The *_command options are legacy power overrides, read by
+        // `services::power::effective_config`.
         warn_unknown_options("quick_settings", entry, known_options);
 
         let audio_scroll_percentage = entry
@@ -170,16 +147,6 @@ impl WidgetConfig for QuickSettingsConfig {
                 .unwrap_or(true) // default to true (shown)
         };
 
-        let default_commands = PowerCommandsConfig::default();
-        let get_command = |key: &str, default: &str| -> String {
-            entry
-                .options
-                .get(key)
-                .and_then(|v| v.as_str())
-                .unwrap_or(default)
-                .to_string()
-        };
-
         Self {
             cards: QuickSettingsCardsConfig {
                 network: get_bool("network"),
@@ -199,13 +166,6 @@ impl WidgetConfig for QuickSettingsConfig {
                 .get("remember_expanded_state")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
-            power_commands: PowerCommandsConfig {
-                shutdown: get_command("shutdown_command", &default_commands.shutdown),
-                reboot: get_command("reboot_command", &default_commands.reboot),
-                suspend: get_command("suspend_command", &default_commands.suspend),
-                lock: get_command("lock_command", &default_commands.lock),
-                logout: get_command("logout_command", &default_commands.logout),
-            },
         }
     }
 }
@@ -216,7 +176,6 @@ impl Default for QuickSettingsConfig {
             cards: QuickSettingsCardsConfig::default(),
             audio_scroll_percentage: Self::DEFAULT_AUDIO_SCROLL_PERCENTAGE,
             remember_expanded_state: false,
-            power_commands: PowerCommandsConfig::default(),
         }
     }
 }
@@ -670,79 +629,6 @@ impl Drop for QuickSettingsWidget {
         }
         if let Some(id) = self.vpn_callback_id.take() {
             VpnService::global().disconnect(id);
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::widgets::WidgetConfig;
-    use std::collections::HashMap;
-    use toml::Value;
-
-    #[test]
-    fn quick_settings_config_parses_power_commands_and_expanded_state() {
-        let overrides: HashMap<String, Value> = [
-            (
-                "shutdown_command",
-                Value::String("loginctl poweroff".into()),
-            ),
-            ("reboot_command", Value::String("loginctl reboot".into())),
-            ("suspend_command", Value::String("loginctl suspend".into())),
-            ("lock_command", Value::String("swaylock".into())),
-            (
-                "logout_command",
-                Value::String("niri msg action quit".into()),
-            ),
-            ("remember_expanded_state", Value::Boolean(true)),
-        ]
-        .into_iter()
-        .map(|(key, value)| (key.to_string(), value))
-        .collect();
-
-        let cases = [
-            (
-                "defaults",
-                WidgetEntry::new("quick_settings"),
-                [
-                    "systemctl poweroff",
-                    "systemctl reboot",
-                    "systemctl suspend",
-                    "loginctl lock-session",
-                    "",
-                ],
-                false,
-            ),
-            (
-                "overrides",
-                WidgetEntry {
-                    name: "quick_settings".to_string(),
-                    options: overrides,
-                },
-                [
-                    "loginctl poweroff",
-                    "loginctl reboot",
-                    "loginctl suspend",
-                    "swaylock",
-                    "niri msg action quit",
-                ],
-                true,
-            ),
-        ];
-
-        for (name, entry, [shutdown, reboot, suspend, lock, logout], remember) in cases {
-            let config = QuickSettingsConfig::from_entry(&entry);
-            let commands = &config.power_commands;
-            assert_eq!(commands.shutdown, shutdown, "{name}: shutdown");
-            assert_eq!(commands.reboot, reboot, "{name}: reboot");
-            assert_eq!(commands.suspend, suspend, "{name}: suspend");
-            assert_eq!(commands.lock, lock, "{name}: lock");
-            assert_eq!(commands.logout, logout, "{name}: logout");
-            assert_eq!(
-                config.remember_expanded_state, remember,
-                "{name}: remember_expanded_state"
-            );
         }
     }
 }

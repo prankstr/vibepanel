@@ -403,6 +403,7 @@ struct ConfigSectionChanges {
     osd: bool,
     audio: bool,
     polkit: bool,
+    power: bool,
     weather: bool,
     advanced: bool,
     compositor: bool,
@@ -423,6 +424,7 @@ impl ConfigSectionChanges {
             osd: old_osd,
             audio: old_audio,
             polkit: old_polkit,
+            power: old_power,
             weather: old_weather,
             advanced: old_advanced,
         } = old;
@@ -433,6 +435,7 @@ impl ConfigSectionChanges {
             osd: new_osd,
             audio: new_audio,
             polkit: new_polkit,
+            power: new_power,
             weather: new_weather,
             advanced: new_advanced,
         } = new;
@@ -444,6 +447,7 @@ impl ConfigSectionChanges {
             osd: old_osd != new_osd,
             audio: old_audio != new_audio,
             polkit: old_polkit != new_polkit,
+            power: old_power != new_power,
             weather: old_weather != new_weather,
             advanced: old_advanced != new_advanced,
             compositor: old_advanced.compositor != new_advanced.compositor,
@@ -1802,6 +1806,7 @@ mod tests {
                 ("osd", changes.osd),
                 ("audio", changes.audio),
                 ("polkit", changes.polkit),
+                ("power", changes.power),
                 ("weather", changes.weather),
                 ("advanced", changes.advanced),
                 ("compositor", changes.compositor),
@@ -1845,6 +1850,15 @@ mod tests {
                 base: |_| {},
                 edit: |config| config.osd.timeout_ms += 1,
                 sections: &["osd"],
+                rebuild_bars: false,
+            },
+            Case {
+                name: "power actions",
+                base: |_| {},
+                edit: |config| {
+                    config.power.actions.pop();
+                },
+                sections: &["power"],
                 rebuild_bars: false,
             },
             Case {

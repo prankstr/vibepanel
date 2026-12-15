@@ -107,8 +107,13 @@ impl PopoverTracker {
         }
     }
 
-    /// Dismiss the currently active popover (if any).
+    /// Dismiss the active popover or power menu.
     pub fn dismiss_active(&self) {
+        // The power menu isn't registered here: it shouldn't hold auto-hide bars open.
+        if let Some(menu) = crate::widgets::power_menu::PowerMenu::global() {
+            menu.hide();
+        }
+
         // Take the active popover while releasing the borrow immediately.
         // This is important because dismiss() may call clear_if_active() which needs to borrow.
         let active = self.active.borrow_mut().take();
