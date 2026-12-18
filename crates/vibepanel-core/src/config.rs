@@ -28,6 +28,7 @@ const VALID_COMPOSITORS: &[&str] = &[
     "miracle",
     "miraclewm",
     "scroll",
+    "umbriel",
     "generic",
 ];
 
@@ -1866,7 +1867,8 @@ impl Default for WeatherConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AdvancedConfig {
-    /// Compositor to connect to: "auto", "mango", "hyprland", "niri", "sway".
+    /// Compositor to connect to: "auto", "mango", "hyprland", "niri", "sway",
+    /// "umbriel", "generic".
     ///
     /// In most cases, "auto" will correctly detect your compositor.
     /// Only change this if auto-detection fails or you want to force
@@ -2347,6 +2349,13 @@ mod tests {
         let empty: Config = toml::from_str("[widgets]\nright = [{ group = [] }]").unwrap();
         assert_eq!(empty.widgets.right, vec![group(&[])]);
         assert!(empty.widgets.resolved_right().is_empty());
+    }
+
+    #[test]
+    fn test_validate_accepts_umbriel_compositor() {
+        let mut config = Config::default();
+        config.advanced.compositor = "umbriel".to_string();
+        assert!(config.validate().is_ok());
     }
 
     #[test]

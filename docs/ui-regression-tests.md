@@ -146,6 +146,6 @@ across two outputs.
 
 Visibility uses pointer, popup, allocation, and compositor events with one-shot
 hide/reveal deadlines. The idle checks reject periodic policy evaluations and IPC
-queries. Niri uses layout events; Mango, Hyprland, and Sway retain 100 ms geometry
-refreshes only while floating windows are visible. Unavailable or incomplete
-scenes retry after one second. Unchanged scenes do not wake GTK.
+queries. Niri and Umbriel use layout events; Mango, Hyprland, and Sway retain
+100 ms geometry refreshes only while floating windows are visible. Unavailable or
+incomplete scenes retry after one second. Unchanged scenes do not wake GTK.

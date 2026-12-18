@@ -5,6 +5,7 @@
 //! - Niri (via socket IPC with JSON protocol)
 //! - Hyprland (via socket IPC with JSON protocol)
 //! - Sway / Miracle WM / Scroll (via i3 IPC binary protocol over Unix socket)
+//! - Umbriel (via socket IPC with JSON protocol)
 //! - Any other compositor offering ext-workspace-v1 (workspaces, also merged
 //!   over the Hyprland backend, see `ext_workspace::overlay`) and/or
 //!   wlr-foreign-toplevel-management (window titles)
@@ -30,6 +31,7 @@ pub mod mango_layouts;
 mod niri;
 mod sway;
 pub mod types;
+mod umbriel;
 pub mod visibility;
 mod wayland_loop;
 
@@ -41,3 +43,4 @@ pub use mango::MangoBackend;
 pub use niri::NiriBackend;
 pub use sway::SwayBackend;
 pub use types::*; // Includes KeyboardLayoutInfo, KeyboardLayoutCallback
+pub use umbriel::UmbrielBackend;
