@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0](https://github.com/prankstr/vibepanel/compare/v0.18.0...v0.19.0) (2026-12-18)
+
+
+### Features
+
+* **compositor:** add native Umbriel support ([#310](https://github.com/prankstr/vibepanel/issues/310)) ([887c0aa](https://github.com/prankstr/vibepanel/commit/887c0aa03994b2e99bd3173a0ac5f85f7a7ad0a5))
+* **popovers:** wrap keyboard navigation at the edges ([#306](https://github.com/prankstr/vibepanel/issues/306)) ([99be607](https://github.com/prankstr/vibepanel/commit/99be607d3d5fbb4879df0c298445f3d1a6b182d3))
+* power menu and shared [power] config ([#309](https://github.com/prankstr/vibepanel/issues/309)) ([2756a1b](https://github.com/prankstr/vibepanel/commit/2756a1b7da858a8e1297ee61e3029a67d29c0c93))
+
 ## [0.18.0](https://github.com/prankstr/vibepanel/compare/v0.17.2...v0.18.0) (2026-11-27)
 
 
