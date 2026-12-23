@@ -353,6 +353,8 @@ impl MenuSurface {
         let content = GtkBox::new(Orientation::Vertical, 8);
         content.set_halign(Align::Center);
         content.set_valign(Align::Center);
+        // Sits slightly low (by half of this) to balance the key above it.
+        content.set_margin_top(10);
         let icon = IconsService::global().create_icon(action.icon(), &[power_menu::TILE_ICON]);
         icon.widget().set_halign(Align::Center);
         content.append(&icon.widget());
@@ -360,10 +362,10 @@ impl MenuSurface {
         label.add_css_class(power_menu::TILE_LABEL);
         content.append(&label);
 
-        // Its quick key, in the tile's corner.
+        // Its quick key, centered since a round tile has no corner to put it in.
         let key = Label::new(Some(&(index + 1).to_string()));
         key.add_css_class(power_menu::TILE_KEY);
-        key.set_halign(Align::End);
+        key.set_halign(Align::Center);
         key.set_valign(Align::Start);
         key.set_can_target(false);
         let overlay = Overlay::new();
