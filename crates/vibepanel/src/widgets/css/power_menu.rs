@@ -15,9 +15,11 @@ window.layer-shell-click-catcher.vp-click-catcher.power-menu-backdrop {
     padding: 16px;
 }
 
+/* No padding, so fully rounded tiles are circles rather than ovals. */
 button.power-menu-tile {
-    min-width: 104px;
-    min-height: 104px;
+    padding: 0;
+    min-width: 120px;
+    min-height: 120px;
     border-radius: var(--radius-widget-lg);
 }
 
@@ -33,10 +35,11 @@ button.power-menu-tile {
     font-size: var(--font-size-md);
 }
 
-.power-menu-tile-key {
-    margin: 8px 10px;
+/* Specific enough to win over the card button's label margin. */
+button.power-menu-tile .power-menu-tile-key {
+    margin: 6px 0 0;
     font-size: var(--font-size-sm);
-    color: var(--color-foreground-muted);
+    color: var(--color-foreground-disabled);
 }
 "#
 }

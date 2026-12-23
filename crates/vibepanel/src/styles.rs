@@ -1121,7 +1121,7 @@ pub mod power_menu {
     /// Tile label (`.power-menu-tile-label`).
     pub const TILE_LABEL: &str = "power-menu-tile-label";
 
-    /// Quick key number in a tile's corner (`.power-menu-tile-key`).
+    /// Quick key number at the top of a tile (`.power-menu-tile-key`).
     pub const TILE_KEY: &str = "power-menu-tile-key";
 }
 
