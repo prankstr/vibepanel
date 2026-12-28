@@ -370,12 +370,22 @@ fn build_notification_row(
     dismiss_btn.set_child(Some(&dismiss_icon));
 
     let notification_id = notification.id;
-    let card_for_dismiss = card.clone();
-    let revealer_for_dismiss = revealer.clone();
-    let list_for_dismiss = list.clone();
+    // The button is a descendant of all three. Strong captures would keep
+    // the entire list alive after the popover drops its content.
+    let card_for_dismiss = card.downgrade();
+    let revealer_for_dismiss = revealer.downgrade();
+    let list_for_dismiss = list.downgrade();
     let suppress = Rc::clone(suppress_rebuild);
     let on_close_dismiss = on_close.clone();
     dismiss_btn.connect_clicked(move |btn| {
+        let (Some(card), Some(revealer), Some(list)) = (
+            card_for_dismiss.upgrade(),
+            revealer_for_dismiss.upgrade(),
+            list_for_dismiss.upgrade(),
+        ) else {
+            return;
+        };
+
         // Prevent double-clicks from leaving suppress_rebuild stuck.
         btn.set_sensitive(false);
 
@@ -383,8 +393,8 @@ fn build_notification_row(
         NotificationService::global().close(notification_id);
 
         // Fade out the row content and collapse height via the Revealer
-        card_for_dismiss.add_css_class(notif::ROW_DISMISSING);
-        crate::widgets::layer_shell_popover::animate_reveal(&revealer_for_dismiss, false);
+        card.add_css_class(notif::ROW_DISMISSING);
+        crate::widgets::layer_shell_popover::animate_reveal(&revealer, false);
 
         // Remove immediately when animations are disabled.
         let duration = if ConfigManager::global().animations_enabled() {
@@ -393,8 +403,6 @@ fn build_notification_row(
             Duration::ZERO
         };
 
-        let revealer = revealer_for_dismiss.clone();
-        let list = list_for_dismiss.clone();
         let on_close = on_close_dismiss.clone();
         glib::timeout_add_local_once(duration, move || {
             list.remove(&revealer);
@@ -496,4 +504,33 @@ fn build_notification_row(
     }
 
     card
+}
+
+#[cfg(test)]
+#[gtk4::test]
+#[ignore = "UI regression test: requires a GTK display"]
+fn test_ui_regression_notification_list_released_on_close() {
+    let mut config = vibepanel_core::Config::default();
+    config.theme.mode = "dark".into();
+    ConfigManager::replace_global_for_test(config);
+
+    // Closing the popover drops its content without clicking dismiss.
+    let (list, revealer, card) = {
+        let list = GtkBox::new(Orientation::Vertical, 0);
+        let revealer = Revealer::new();
+        let card = build_notification_row(
+            &super::notifications_common::test_notification(URGENCY_LOW),
+            None,
+            &list,
+            &revealer,
+            &Rc::new(Cell::new(false)),
+            &Rc::new(Cell::new(0)),
+        );
+        revealer.set_child(Some(&card));
+        list.append(&revealer);
+        (list.downgrade(), revealer.downgrade(), card.downgrade())
+    };
+    assert!(list.upgrade().is_none(), "notification list retained");
+    assert!(revealer.upgrade().is_none(), "row revealer retained");
+    assert!(card.upgrade().is_none(), "notification card retained");
 }

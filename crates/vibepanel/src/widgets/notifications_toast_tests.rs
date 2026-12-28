@@ -1,3 +1,4 @@
+use super::super::notifications_common::test_notification;
 use super::*;
 use crate::services::config_manager::ConfigManager;
 use crate::ui_regression_test_support::{
@@ -28,26 +29,6 @@ fn mapped_body_labels(root: &gtk4::Widget, css_class: &str) -> Vec<Label> {
     }
 
     labels
-}
-
-fn test_notification(urgency: u8) -> Notification {
-    Notification {
-        id: u32::from(urgency) + 1,
-        app_name: "UI Regression Test".to_string(),
-        app_icon: String::new(),
-        summary: "Toast summary".to_string(),
-        body: "Toast body".to_string(),
-        actions: Vec::new(),
-        urgency,
-        timestamp: 0.0,
-        expire_timeout: 0,
-        desktop_entry: None,
-        origin_name: None,
-        image_path: None,
-        image_data: None,
-        transient: true,
-        close_toast_on_close: false,
-    }
 }
 
 fn run_toast_ui_regression_subprocess(test_case: &str) {
