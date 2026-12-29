@@ -1542,7 +1542,7 @@ impl Default for ThemeIconsConfig {
 pub struct ThemeConfig {
     /// Theme mode: "auto", "dark", "light", "gtk".
     /// - "auto": wallpaper-adaptive Material You theming
-    ///   (detects from hyprpaper, awww/swww, wpaperd, or waypaper)
+    ///   (detects from hyprpaper, noctalia, awww/swww, wpaperd, or waypaper)
     /// - "dark": forces dark mode (light text on dark backgrounds)
     /// - "light": forces light mode (dark text on light backgrounds)
     /// - "gtk": derive colors from GTK theme where possible
