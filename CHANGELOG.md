@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0](https://github.com/prankstr/vibepanel/compare/v0.19.0...v0.20.0) (2026-12-30)
+
+
+### Features
+
+* **theme:** detect wallpapers set by noctalia ([#312](https://github.com/prankstr/vibepanel/issues/312)) ([bfbcfab](https://github.com/prankstr/vibepanel/commit/bfbcfab68932591c11f4c361c6014b36472d0a3d))
+
 ## [0.19.0](https://github.com/prankstr/vibepanel/compare/v0.18.0...v0.19.0) (2026-12-23)
 
 
