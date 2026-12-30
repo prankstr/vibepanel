@@ -45,7 +45,7 @@ const TRACK_OPACITY_LIGHT: f64 = 0.12;
 // Foreground opacity factors for text hierarchy
 const FOREGROUND_MUTED_OPACITY: f64 = 0.6;
 const FOREGROUND_DISABLED_OPACITY: f64 = 0.4;
-const FOREGROUND_FAINT_OPACITY: f64 = 0.3;
+const FOREGROUND_FAINT_OPACITY: f64 = 0.2;
 
 /// Perceptual dark/light boundary in WCAG linear relative luminance.
 ///

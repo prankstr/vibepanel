@@ -2385,11 +2385,15 @@ fn update_indicators(
             );
         }
 
+        let is_empty = is_known_empty(workspace, snapshot.occupancy_known);
+
         // An urgent window's icon marks the urgency instead of the label.
         let target_class: Option<&str> = if workspace.active {
             Some(widget::ACTIVE)
         } else if workspace.urgent && !urgent_icon_shown {
             Some(state::URGENT)
+        } else if is_empty {
+            Some(state::EMPTY)
         } else if workspace.occupied {
             Some(state::OCCUPIED)
         } else {
@@ -2397,7 +2401,7 @@ fn update_indicators(
         };
         sync_exclusive_class(
             root,
-            &[widget::ACTIVE, state::OCCUPIED, state::URGENT],
+            &[widget::ACTIVE, state::OCCUPIED, state::EMPTY, state::URGENT],
             target_class,
         );
 
@@ -2407,7 +2411,7 @@ fn update_indicators(
                 LabelType::Icons => {
                     if workspace.active {
                         label.set_text(ICON_ACTIVE);
-                    } else if workspace.occupied {
+                    } else if workspace.occupied && !is_empty {
                         label.set_text(ICON_OCCUPIED);
                     } else {
                         label.set_text(ICON_EMPTY);
@@ -2454,6 +2458,16 @@ fn update_indicators(
             wsc.set_highlight(target);
         }
     }
+}
+
+/// Whether the compositor reports that a workspace has no windows.
+///
+/// The window count wins over `occupied`, which Niri sets for every workspace.
+fn is_known_empty(workspace: &Workspace, occupancy_known: bool) -> bool {
+    occupancy_known
+        && workspace
+            .window_count
+            .map_or(!workspace.occupied, |count| count == 0)
 }
 
 /// Build tooltip text for a workspace.
@@ -2953,6 +2967,23 @@ mod tests {
             occupied,
             urgent,
             window_count,
+        }
+    }
+
+    #[test]
+    fn test_is_known_empty() {
+        // (name, occupied, window_count, occupancy_known, expected)
+        let cases = [
+            ("no windows", false, Some(0), true, true),
+            ("has windows", true, Some(2), true, false),
+            ("niri marks empty as occupied", true, Some(0), true, true),
+            ("no count, occupied", true, None, true, false),
+            ("no count, unoccupied", false, None, true, true),
+            ("unknown occupancy", false, None, false, false),
+        ];
+        for (name, occupied, window_count, occupancy_known, expected) in cases {
+            let ws = make_workspace(1, "1", false, occupied, false, window_count);
+            assert_eq!(is_known_empty(&ws, occupancy_known), expected, "{name}");
         }
     }
 

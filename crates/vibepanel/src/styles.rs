@@ -267,6 +267,9 @@ pub mod state {
     /// Occupied workspace state (`.occupied`).
     pub const OCCUPIED: &str = "occupied";
 
+    /// Inactive workspace known to have no windows (`.empty`).
+    pub const EMPTY: &str = "empty";
+
     /// Urgent workspace state (`.urgent`).
     pub const URGENT: &str = "urgent";
 
