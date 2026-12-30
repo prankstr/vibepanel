@@ -433,7 +433,7 @@ sectioned-bar.bar.bar--vertical {{
     min-width: var(--icon-size);
     min-height: var(--icon-size);
     border-radius: calc(var(--radius-pill) * 1.2 * var(--vp-workspace-pill-scale, 1));
-    color: var(--color-foreground-faint);
+    color: var(--color-foreground-disabled);
     {workspace_transition}
 }}
 
@@ -456,7 +456,15 @@ overlay.workspace-indicator {{
 }}
 
 .workspace-indicator-minimal {{
-    --color-workspace-indicator-hover-default-bg: color-mix(in srgb, var(--color-foreground-faint) 80%, var(--widget-hover-tint));
+    --color-workspace-indicator-hover-default-bg: color-mix(in srgb, var(--color-foreground-disabled) 80%, var(--widget-hover-tint));
+    background-color: var(--color-foreground-disabled);
+}}
+
+.workspace-indicator.empty {{
+    color: var(--color-foreground-faint);
+}}
+
+.workspace-indicator-minimal.empty {{
     background-color: var(--color-foreground-faint);
 }}
 
@@ -548,7 +556,7 @@ workspace-container.sliding > .workspace-indicator {{
 }}
 
 workspace-container.has-highlight > .workspace-indicator.active:not(.under-highlight) {{
-    color: var(--color-foreground-faint);
+    color: var(--color-foreground-disabled);
 }}
 
 workspace-container.has-highlight > .workspace-indicator.workspace-indicator-windows.has-windows.active:not(.under-highlight) {{
