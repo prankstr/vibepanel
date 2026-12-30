@@ -1,6 +1,6 @@
 //! Wallpaper detection and Material You color extraction.
 //!
-//! Handles IPC with wallpaper daemons (hyprpaper, awww/swww, wpaperd, waypaper)
+//! Handles IPC with wallpaper daemons (hyprpaper, noctalia, awww/swww, wpaperd, waypaper)
 //! and extracts a `material_colors::theme::Theme` from a wallpaper image for
 //! use by the theming system in `vibepanel-core`.
 //!
@@ -30,8 +30,8 @@
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::process::Command;
-use std::time::Duration;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use material_colors::color::Argb;
 use material_colors::hct::Cam16;
@@ -43,6 +43,9 @@ use vibepanel_core::{expand_tilde, theme::relative_luminance};
 
 /// Reject wallpaper images larger than this to avoid excessive memory use.
 const MAX_WALLPAPER_FILE_SIZE: u64 = 50 * 1024 * 1024; // 50 MB
+
+/// Upper bound for a single `noctalia msg` call, so a hung shell can't block detection.
+const NOCTALIA_TIMEOUT: Duration = Duration::from_millis(500);
 
 const HW_SUP: u8 = 0x01;
 const HW_HANDSHAKE_BEGIN: u8 = 0x02;
@@ -876,14 +879,90 @@ fn detect_waypaper_wallpaper(monitor: Option<&str>) -> Option<String> {
     Some(expand_tilde(first_path, &home))
 }
 
+/// Run `noctalia msg <args>`, killing it if it exceeds [`NOCTALIA_TIMEOUT`].
+///
+/// Returns `None` if noctalia isn't installed or didn't answer in time.
+fn run_noctalia_msg(args: &[&str]) -> Option<Output> {
+    let mut child = Command::new("noctalia")
+        .arg("msg")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+
+    let deadline = Instant::now() + NOCTALIA_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return child.wait_with_output().ok(),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            _ => {
+                debug!("noctalia: `msg {}` did not complete", args.join(" "));
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// Detect the current wallpaper path from noctalia (v5+) via its CLI.
+///
+/// Skipped when noctalia's own wallpaper is disabled, since another tool is
+/// then expected to draw it. Only an explicit `false` counts as disabled.
+fn detect_noctalia_wallpaper(
+    monitor: Option<&str>,
+    run: impl Fn(&[&str]) -> Option<Output>,
+) -> Option<String> {
+    let enabled = run(&["config-get", "wallpaper.enabled"])?;
+    if enabled.status.success() {
+        if String::from_utf8_lossy(&enabled.stdout).trim() == "false" {
+            debug!("noctalia: wallpaper disabled, skipping");
+            return None;
+        }
+    } else if String::from_utf8_lossy(&enabled.stderr).contains("not running") {
+        return None;
+    }
+
+    if let Some(target) = monitor {
+        let output = run(&["wallpaper-get", target])?;
+        if output.status.success() {
+            return parse_noctalia_wallpaper(&output.stdout);
+        }
+    }
+
+    // No target monitor, or noctalia doesn't know it: use the default wallpaper
+    let output = run(&["wallpaper-get"])?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_noctalia_wallpaper(&output.stdout)
+}
+
+/// Parse `wallpaper-get` output, rejecting non-image values such as `color:#RRGGBB`.
+fn parse_noctalia_wallpaper(stdout: &[u8]) -> Option<String> {
+    let stdout = String::from_utf8_lossy(stdout);
+    let home = std::env::var("HOME").unwrap_or_default();
+    let path = expand_tilde(stdout.trim(), &home);
+    path.starts_with('/').then_some(path)
+}
+
 /// Detect the current wallpaper from any supported daemon.
 ///
-/// Cascade order: hyprpaper → wpaperd → waypaper → awww/swww.
-/// Lightweight checks (socket, filesystem) run first; subprocess-based
-/// detection (awww/swww CLI) is last to avoid unnecessary fork+exec.
+/// Cascade order: hyprpaper → noctalia → wpaperd → waypaper → awww/swww.
+/// hyprpaper only reports explicitly loaded wallpapers, whereas noctalia's
+/// wallpaper is enabled by default, so hyprpaper wins if both are running.
+/// Both precede wpaperd/waypaper, whose on-disk state may be stale.
 pub fn detect_wallpaper(monitor: Option<&str>) -> Option<String> {
     if let Some(path) = detect_hyprpaper_wallpaper(monitor) {
         debug!("Wallpaper detected via hyprpaper: {}", path);
+        return Some(path);
+    }
+    if let Some(path) = detect_noctalia_wallpaper(monitor, run_noctalia_msg) {
+        debug!("Wallpaper detected via noctalia: {}", path);
         return Some(path);
     }
     if let Some(path) = detect_wpaperd_wallpaper(monitor) {
@@ -1038,6 +1117,66 @@ mod tests {
         for (name, line, expected) in cases {
             assert_eq!(extract_awww_image_path(line).as_deref(), expected, "{name}");
         }
+    }
+
+    fn noctalia_output(code: i32, stdout: &str, stderr: &str) -> Option<Output> {
+        use std::os::unix::process::ExitStatusExt;
+        Some(Output {
+            status: std::process::ExitStatus::from_raw(code << 8),
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+        })
+    }
+
+    #[test]
+    fn test_parse_noctalia_wallpaper() {
+        let cases = [
+            (
+                "standard",
+                "/home/user/wall.png\n",
+                Some("/home/user/wall.png"),
+            ),
+            (
+                "spaces in path",
+                "/home/user/My Pictures/wall.jpg\n",
+                Some("/home/user/My Pictures/wall.jpg"),
+            ),
+            ("solid color", "color:#112233\n", None),
+            ("empty", "\n", None),
+        ];
+
+        for (name, stdout, expected) in cases {
+            assert_eq!(
+                parse_noctalia_wallpaper(stdout.as_bytes()).as_deref(),
+                expected,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_detect_noctalia_wallpaper() {
+        let detect = |enabled: fn() -> Option<Output>, monitor| {
+            detect_noctalia_wallpaper(monitor, |args| match args {
+                ["config-get", "wallpaper.enabled"] => enabled(),
+                ["wallpaper-get", "DP-1"] => noctalia_output(0, "/dp1.png\n", ""),
+                ["wallpaper-get", _] => noctalia_output(1, "", "error: unknown output\n"),
+                ["wallpaper-get"] => noctalia_output(0, "/default.png\n", ""),
+                _ => panic!("unexpected args: {args:?}"),
+            })
+        };
+        let on = || noctalia_output(0, "true\n", "");
+        let off = || noctalia_output(0, "false\n", "");
+        let stopped = || noctalia_output(1, "", "error: noctalia is not running\n");
+        let unknown_key = || noctalia_output(1, "", "error: path not found: wallpaper.enabled\n");
+
+        assert_eq!(detect(on, Some("DP-1")).as_deref(), Some("/dp1.png"));
+        assert_eq!(detect(on, Some("DP-9")).as_deref(), Some("/default.png"));
+        assert_eq!(detect(on, None).as_deref(), Some("/default.png"));
+        assert_eq!(detect(unknown_key, None).as_deref(), Some("/default.png"));
+        assert_eq!(detect(off, Some("DP-1")), None);
+        assert_eq!(detect(stopped, Some("DP-1")), None);
+        assert_eq!(detect(|| None, Some("DP-1")), None);
     }
 
     // ----- varint codec -----

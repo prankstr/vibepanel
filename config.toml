@@ -113,7 +113,7 @@ background_opacity = 1.0
 [theme]
 mode = "dark" # "auto", "dark", "light", "gtk"
 #               "auto" = wallpaper-adaptive theming
-#               (detects from hyprpaper, awww/swww, wpaperd, waypaper)
+#               (detects from hyprpaper, noctalia, awww/swww, wpaperd, waypaper)
 #scheme = "dark" # Material You polarity: "dark", "light", or "gtk" (auto mode only)
 #                  "gtk" follows your GTK/system dark or light preference;
 #                  if no preference is set, it's derived from wallpaper luminance
